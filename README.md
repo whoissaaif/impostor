@@ -27,6 +27,19 @@ away. The table goes round saying one word each, argues, and votes.
 - **Scoring** — innocents 1 for a group win, an impostor 3 for getting away with
   it, awarded to the whole winning side including players eliminated along the way.
 
+## Words
+
+Six categories ship — animals, food, objects, movies, places and jobs — with 25
+words apiece, so a table that turns everything on gets 150 rounds before
+anything repeats and a single category still lasts an evening.
+
+A table can also **write its own category**: a name, then a word and three hints
+per row, saved on the device (or in the browser) and selectable alongside the
+shipped packs. The editor holds custom content to the same rules the curated
+packs are tested against — three hints, one word each, and none of them may
+contain the answer in either direction — because a hint that gives the word away
+is the quickest way to spoil a round, whoever wrote it.
+
 ## Building
 
 ### Android
@@ -39,6 +52,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Requires JDK 17 and an Android SDK with API 37. Minimum supported device is
 Android 11 (API 30).
+
+`./gradlew :app:assembleRelease` builds the shrunk APK — R8 takes it from about
+32 MB to about 3 MB. It builds unsigned with no setup; see
+[CONTRIBUTING.md](CONTRIBUTING.md) for signing.
 
 ### Web
 
@@ -75,7 +92,10 @@ one rulebook honest.
 
 Word content is not duplicated. `WordPacks.kt` is the single source of truth and
 `web/scripts/sync-words.mjs` generates the TypeScript copy; CI fails if the two
-drift apart.
+drift apart. Categories a table writes itself are the exception: they are not
+generated, because they are not content we ship. They live in storage and are
+passed into the draw as a parameter, which is what keeps `game/` free of any
+knowledge of where they came from.
 
 ## Credits
 
