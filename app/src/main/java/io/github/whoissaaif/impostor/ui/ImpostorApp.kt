@@ -1,6 +1,10 @@
 package io.github.whoissaaif.impostor.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.ui.screens.CardGridScreen
@@ -13,6 +17,7 @@ import io.github.whoissaaif.impostor.ui.screens.RevealCardScreen
 import io.github.whoissaaif.impostor.ui.screens.SetupScreen
 import io.github.whoissaaif.impostor.ui.screens.TieVoidedScreen
 import io.github.whoissaaif.impostor.ui.screens.VoteScreen
+import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
 
 /**
  * The whole app.
@@ -29,6 +34,13 @@ import io.github.whoissaaif.impostor.ui.screens.VoteScreen
  */
 @Composable
 fun ImpostorApp(vm: GameViewModel = viewModel()) {
+    // The stored session is read asynchronously. Holding the ground colour for
+    // that moment avoids showing default names and a zeroed scoreboard first.
+    if (!vm.loaded) {
+        Box(Modifier.fillMaxSize().background(ArcadeGround))
+        return
+    }
+
     val state = vm.round
     if (state == null) {
         SetupScreen(vm)
