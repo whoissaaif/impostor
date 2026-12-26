@@ -1,14 +1,22 @@
 package io.github.whoissaaif.impostor.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import io.github.whoissaaif.impostor.BuildConfig
 import io.github.whoissaaif.impostor.ui.GameViewModel
 import io.github.whoissaaif.impostor.ui.components.ArcadeButton
+import io.github.whoissaaif.impostor.ui.components.GitHubMark
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
@@ -26,6 +34,8 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
  */
 @Composable
 fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
+    val context = LocalContext.current
+
     ArcadeScreen {
         Text("Impostor", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
         Text(
@@ -70,6 +80,31 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
             color = ArcadePaper,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        Spacer(Modifier.height(Arcade.Gap))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall,
+                color = ArcadeMuted,
+                modifier = Modifier.weight(1f),
+            )
+            GitHubMark(onClick = { openRepository(context) })
+        }
         Spacer(Modifier.height(Arcade.Gap))
     }
 }
+
+/**
+ * Opens the repository in whatever the device uses for links.
+ *
+ * Wrapped because a device with no browser at all will throw, and a party game
+ * crashing on its own menu over a link nobody had to press would be absurd.
+ */
+private fun openRepository(context: Context) {
+    val intent = Intent(Intent.ACTION_VIEW, REPOSITORY.toUri())
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+const val REPOSITORY = "https://github.com/whoissaaif/impostor"

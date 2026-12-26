@@ -175,6 +175,25 @@ button:disabled {
 button.info { background: var(--info); }
 button.danger { background: var(--danger); }
 button.paper { background: var(--paper); }
+
+/* The repository link. A link rather than a button, because it goes somewhere. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  background: var(--paper);
+  border: var(--keyline) solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.mark:active { transform: translate(3px, 3px); box-shadow: none; }
+.mark:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+.footer { margin-top: 8px; gap: 12px; }
 button.wide { width: 100%; }
 
 button.square {

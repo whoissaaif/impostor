@@ -113,6 +113,17 @@ describe('the menu and the saved games', () => {
     expect(all('name')).toHaveLength(0);
   });
 
+  it('links to the repository, with a label and no window-opener hole', async () => {
+    await reload();
+    const mark = app().querySelector<HTMLAnchorElement>('a.mark')!;
+    expect(mark).not.toBeNull();
+    expect(mark.href).toBe('https://github.com/whoissaaif/impostor');
+    expect(mark.getAttribute('aria-label')).toBe('Impostor on GitHub');
+    expect(mark.rel).toContain('noopener');
+    // The mark is drawn, not a text glyph, so it must not announce as one.
+    expect(mark.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('names a new game, and saves it once it is dealt', () => {
     expect(page()).toContain('New game');
     expect((all('game-name')[0] as HTMLInputElement).value).toBe('Game 1');

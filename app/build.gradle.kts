@@ -72,6 +72,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // The menu shows the version and the updater compares against it.
+        buildConfig = true
     }
 }
 

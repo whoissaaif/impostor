@@ -69,6 +69,31 @@ const act = (action: string, arg?: string | number): string =>
 const homeButton = (label = 'Leave this round', action = 'leave-ask'): string =>
   `<div class="row"><button class="square" ${act(action)} aria-label="${esc(label)}">&#8962;</button></div>`;
 
+/**
+ * A link to the repository, drawn rather than imported.
+ *
+ * The official Octocat is a piece of someone else's brand art: soft curves, no
+ * keyline, a logotype's proportions. So this is a cat of our own in the Arcade
+ * language, to the same geometry as the Android build's — flat ink on paper,
+ * one keyline, one hard offset shadow, eyes punched out of the silhouette
+ * rather than drawn on top of it.
+ */
+export const REPOSITORY = 'https://github.com/whoissaaif/impostor';
+
+function gitHubMark(label = 'Impostor on GitHub'): string {
+  return `<a class="mark" href="${REPOSITORY}" target="_blank" rel="noopener noreferrer"
+    aria-label="${esc(label)}">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+      <path d="M5.6 9.5 7.4 3.4 11.4 7.2Z" fill="var(--ink)" />
+      <path d="M18.4 9.5 16.6 3.4 12.6 7.2Z" fill="var(--ink)" />
+      <path d="M17.2 17.6Q22.4 18.2 20.2 23Q19.4 20 15.6 20.2Z" fill="var(--ink)" />
+      <circle cx="12" cy="13.4" r="6.6" fill="var(--ink)" />
+      <circle cx="9.5" cy="12.4" r="1.45" fill="var(--paper)" />
+      <circle cx="14.5" cy="12.4" r="1.45" fill="var(--paper)" />
+    </svg>
+  </a>`;
+}
+
 /** The parity meter: one pip per living player, impostors in danger colour. */
 function pips(good: number, bad: number): string {
   const green = '<span class="pip"></span>'.repeat(good);
@@ -142,7 +167,11 @@ export function menuScreen(s: Session): string {
     <button class="wide" ${act('new-game')}>New game</button>
     <button class="info wide" ${act('continue')} ${saved > 0 ? '' : 'disabled'}>Continue game</button>
     <p class="lede" style="font-size:.85rem">${esc(caption)}</p>
-    <button class="paper wide" ${act('settings')}>Settings</button>`;
+    <button class="paper wide" ${act('settings')}>Settings</button>
+    <div class="row between footer">
+      <span class="lede" style="font-size:.85rem">Plays in the browser. Nothing leaves this device.</span>
+      ${gitHubMark()}
+    </div>`;
 }
 
 // ------------------------------------------------------------ saved games
