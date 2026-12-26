@@ -1,0 +1,75 @@
+# The Android half of the test suite.
+#
+# Until this existed, the 71 Kotlin tests ran only on whoever's laptop last
+# touched the code, while the 72 web tests ran on every push. That asymmetry is
+# the wrong way round: `game/` is the source the TypeScript is transliterated
+# from, so a rules regression starts here and arrives there.
+name: Test the Android build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The rules engine, the storage repair and the version comparison. No
+      # emulator: `game/` has no Android imports, which is the whole point of
+      # keeping it that way.
+      - run: ./gradlew :app:testDebugUnitTest
+
+      # Release only, because R8 is the thing that can break it. The stored
+      # session and the GitHub release the updater parses are both reached
+      # reflectively, so a missing keep rule shows up here and nowhere else.
+      # Unsigned on CI — there is no keystore here, and the build falls back
+      # to unsigned by design.
+      - run: ./gradlew :app:assembleRelease
+
+      - name: Check the serializers survived R8
+        run: |
+          mkdir -p build/dexcheck
+          unzip -o -q app/build/outputs/apk/release/*.apk '*.dex' -d build/dexcheck
+          missing=0
+          for type in SessionSnapshot HouseRules SavedGame StoredWord StoredPack LegacySnapshot Release ReleaseAsset; do
+            if ! grep -qa "${type}\$\$serializer" build/dexcheck/*.dex; then
+              echo "::error::${type}\$\$serializer is not in the shrunk DEX — stored or fetched data will fail to parse in release builds only"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: app/build/reports/tests/
