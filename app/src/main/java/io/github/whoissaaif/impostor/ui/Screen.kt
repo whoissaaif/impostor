@@ -21,4 +21,7 @@ enum class Screen {
 
     /** Name the game and the table, then deal. Reached from "New game". */
     NewGame,
+
+    /** The list of saved boards. Reached from "Continue game". */
+    Continue,
 }

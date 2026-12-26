@@ -212,7 +212,7 @@ fun ResultScreen(vm: GameViewModel, state: RoundState, phase: Phase.Over) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Scores carry over. Change the setup to edit players or start the board again.",
+            "Scores carry over on this game. Change the setup to edit the players.",
             style = MaterialTheme.typography.bodySmall,
             color = ArcadeMuted,
         )

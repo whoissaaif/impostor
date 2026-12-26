@@ -23,7 +23,16 @@ import {
   validate as validatePack,
   type WordPack,
 } from './game/customPacks';
-import { maxImpostorsFor, type Session } from './session';
+import {
+  hasBeenPlayed,
+  leaderOf,
+  maxImpostorsFor,
+  roundNumberOf,
+  scoresOf,
+  settingsOf,
+  type SavedGame,
+  type Session,
+} from './session';
 
 /** Player names are typed by people and then put into HTML. Always escape. */
 export function esc(value: string): string {
@@ -81,7 +90,7 @@ function categoryChip(id: string, text: string, selected: boolean, extra = ''): 
 }
 
 function scoreboard(s: Session, cls = 'success'): string {
-  const ranked = Object.entries(s.scores).sort((a, b) => b[1] - a[1]);
+  const ranked = Object.entries(scoresOf(s)).sort((a, b) => b[1] - a[1]);
   if (ranked.length === 0) return '';
   const rows = ranked
     .map(
@@ -106,38 +115,93 @@ function scoreboard(s: Session, cls = 'success'): string {
  * does nothing is worse than no button. The Android build has one.
  */
 export function menuScreen(s: Session): string {
-  const played = s.roundNumber;
-  const saved = played > 0 || Object.keys(s.scores).length > 0;
-  const leader = Object.entries(s.scores).sort((a, b) => b[1] - a[1])[0];
-  const caption = saved
-    ? `${played} round${played === 1 ? '' : 's'} played` +
-      (leader && leader[1] > 0 ? ` \u00b7 ${leader[0]} leads on ${leader[1]}` : '')
-    : 'Nothing to continue yet.';
-
-  // Clearing a board five rounds in is the one irreversible thing on this
-  // screen, so it asks first.
-  const start = s.confirmingNewGame
-    ? `<div class="card danger">
-        <div class="card-title">Clear the board?</div>
-        <p>${played} rounds and every score go. The players stay.</p>
-        <button class="paper wide" ${act('new-game-confirm')}>Start over</button>
-        <button class="paper wide" ${act('new-game-cancel')}>Keep it</button>
-      </div>`
-    : `<button class="wide" ${act('new-game')}>New game</button>`;
+  const saved = s.games.length;
+  const caption =
+    saved === 0 ? 'Nothing saved yet.' : saved === 1 ? 'One saved game.' : `${saved} saved games.`;
 
   return `
     <h1>Impostor</h1>
     <p class="lede">One device. One secret word. Someone here does not have it.</p>
-    ${start}
-    <button class="info wide" ${act('continue')} ${saved ? '' : 'disabled'}>Continue game</button>
+    <button class="wide" ${act('new-game')}>New game</button>
+    <button class="info wide" ${act('continue')} ${saved > 0 ? '' : 'disabled'}>Continue game</button>
     <p class="lede" style="font-size:.85rem">${esc(caption)}</p>`;
+}
+
+// ------------------------------------------------------------ saved games
+
+/**
+ * How long ago a board was last touched, in words.
+ *
+ * Deliberately vague past a week: the point is "is this the game we were
+ * playing", not an audit trail.
+ */
+export function ago(millis: number, now: number = Date.now()): string {
+  const elapsed = now - millis;
+  if (elapsed < 0) return 'just now';
+  const minutes = Math.floor(elapsed / 60000);
+  const hours = Math.floor(elapsed / 3600000);
+  const days = Math.floor(elapsed / 86400000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (hours < 24) return hours === 1 ? 'an hour ago' : `${hours} hours ago`;
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  if (days < 30) return `${Math.floor(days / 7)} week${days < 14 ? '' : 's'} ago`;
+  return 'a while ago';
+}
+
+function savedRow(game: SavedGame, deleting: boolean): string {
+  if (deleting) {
+    return `<div class="card danger">
+      <div class="card-title">Forget ${esc(game.name)}?</div>
+      <p>Its scoreboard goes with it.</p>
+      <button class="paper wide" ${act('game-delete', game.id)}>Forget it</button>
+      <button class="paper wide" ${act('game-keep')}>Keep it</button>
+    </div>`;
+  }
+  const rounds =
+    game.roundNumber === 0
+      ? 'Not dealt yet'
+      : game.roundNumber === 1
+        ? '1 round'
+        : `${game.roundNumber} rounds`;
+  const leader = leaderOf(game);
+  return `<div class="row">
+    <button class="pick grow" ${act('game-open', game.id)}>
+      <div class="row between">
+        <span class="card-title">${esc(game.name)}</span>
+        ${chip(`${game.playerNames.length} players`)}
+      </div>
+      <p class="lede" style="font-size:.85rem">${esc(rounds)} &middot; ${esc(ago(game.updatedAt))}</p>
+      ${leader ? chip(`${leader[0]} \u00b7 ${leader[1]}`, 'accent') : ''}
+    </button>
+    <button class="square" ${act('game-ask-delete', game.id)}
+      aria-label="Forget ${esc(game.name)}">&times;</button>
+  </div>`;
+}
+
+/** Every board the table has kept, newest first. */
+export function savedGamesScreen(s: Session, deleting: string | null): string {
+  const rows = s.games.map((g) => savedRow(g, g.id === deleting)).join('');
+  return `
+    <div class="row">
+      <button class="square" ${act('menu')} aria-label="Back to the menu">&lsaquo;</button>
+      <h2 class="grow">Saved games</h2>
+    </div>
+    ${
+      s.games.length === 0
+        ? `<div class="card spent"><div class="card-title">Nothing saved</div>
+            <p>A game is saved once its first round is dealt.</p></div>`
+        : rows
+    }
+    <button class="wide" ${act('new-game')}>New game</button>`;
 }
 
 // ------------------------------------------------------------------- setup
 
-export function setupScreen(s: Session): string {
-  const set = s.settings;
-  const problems = validate(set);
+export function setupScreen(s: Session, game: SavedGame): string {
+  const set = settingsOf(s);
+  const problems = [...(game.name.trim() === '' ? ['Name the game'] : []), ...validate(set)];
   const cap = maxImpostorsFor(set.playerNames);
 
   const names = set.playerNames
@@ -170,7 +234,13 @@ export function setupScreen(s: Session): string {
   return `
     <div class="row">
       <button class="square" ${act('menu')} aria-label="Back to the menu">&lsaquo;</button>
-      <h2 class="grow">Set up</h2>
+      <h2 class="grow">${hasBeenPlayed(game) ? esc(game.name) : 'New game'}</h2>
+    </div>
+
+    <p class="label">Name</p>
+    <div class="card">
+      <input type="text" value="${esc(game.name)}" ${act('game-name')}
+        placeholder="Game night" aria-label="Name of this game" maxlength="24" />
     </div>
     ${scoreboard(s)}
 
@@ -238,7 +308,7 @@ export function setupScreen(s: Session): string {
         : ''
     }
     <button class="wide" ${act('deal')} ${problems.length > 0 ? 'disabled' : ''}>
-      ${s.roundNumber === 0 ? 'Deal the cards' : `Deal round ${s.roundNumber + 1}`}
+      ${game.roundNumber === 0 ? 'Deal the cards' : `Deal round ${game.roundNumber + 1}`}
     </button>`;
 }
 
@@ -331,7 +401,7 @@ export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, 
     })
     .join('');
   return `
-    <div class="row between"><h2>Pick a card</h2>${chip(`Round ${s.roundNumber}`, 'accent')}</div>
+    <div class="row between"><h2>Pick a card</h2>${chip(`Round ${roundNumberOf(s)}`, 'accent')}</div>
     <p class="lede">${
       left === r.players.length
         ? 'Tap your own name, read it, then pass the device on.'
@@ -568,7 +638,7 @@ export function resultScreen(s: Session, r: RoundState, phase: Extract<Phase, { 
     .join('');
 
   return `
-    <p class="label">Round ${s.roundNumber}</p>
+    <p class="label">Round ${roundNumberOf(s)}</p>
     <h1>${innocentsWon ? 'Innocents win' : many ? 'Impostors win' : 'Impostor wins'}</h1>
     <div class="card ${innocentsWon ? 'success' : 'danger'}" style="padding:22px">
       <div class="card-title">${esc(reason)}</div>

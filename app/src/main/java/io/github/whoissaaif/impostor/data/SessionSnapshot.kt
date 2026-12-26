@@ -43,12 +43,77 @@ data class StoredPack(
 }
 
 /**
- * What survives the app being closed: the table's settings and their running
- * scoreboard.
+ * The table's house rules: set once, to taste, and shared by every game on the
+ * device.
+ *
+ * The split between this and [SavedGame] is the whole point of the settings
+ * screen. What changes every single game — who turned up, and therefore how
+ * many impostors the count allows — belongs to the game. What a table sets once
+ * and rarely touches belongs here.
+ */
+@Serializable
+data class HouseRules(
+    val clueLaps: Int = 2,
+    val hintsForImpostors: Boolean = true,
+    val impostorsKnowEachOther: Boolean = false,
+    val clueTurnTimerSeconds: Int? = null,
+    val discussionTimerSeconds: Int? = null,
+    val categories: List<String> = WordPacks.categories,
+) {
+    /** The rules plus one game's table, which is what a round is dealt from. */
+    fun settingsFor(game: SavedGame): GameSettings = GameSettings(
+        playerNames = game.playerNames,
+        impostorCount = game.impostorCount,
+        clueLaps = clueLaps,
+        hintsForImpostors = hintsForImpostors,
+        impostorsKnowEachOther = impostorsKnowEachOther,
+        clueTurnTimerSeconds = clueTurnTimerSeconds,
+        discussionTimerSeconds = discussionTimerSeconds,
+        categories = categories.toSet(),
+    )
+}
+
+/**
+ * One named board: who is playing, and what they have scored so far.
  *
  * Deliberately NOT the round in progress. Writing the secret word to disk would
  * leave it readable after the fact, and a round only lives as long as the phone
- * is being passed around anyway.
+ * is being passed around anyway. Leaving a game mid-round therefore keeps the
+ * board and drops the round, which is what the home prompt offers.
+ */
+@Serializable
+data class SavedGame(
+    val id: String = "",
+    val name: String = "",
+    /** Epoch millis, for ordering the list and telling the table how stale it is. */
+    val updatedAt: Long = 0L,
+    val playerNames: List<String> = List(DEFAULT_PLAYERS) { "Player ${it + 1}" },
+    val impostorCount: Int = 1,
+    val scores: Map<String, Int> = emptyMap(),
+    val roundNumber: Int = 0,
+    val usedWords: List<String> = emptyList(),
+) {
+    /**
+     * Whether anything has actually happened on this board.
+     *
+     * A round number without scores is still a game — the impostors can take a
+     * round off a second tie and nobody scores — so either one on its own counts.
+     */
+    val hasBeenPlayed: Boolean get() = roundNumber > 0 || scores.isNotEmpty()
+
+    /** The leading name and its points, or null when nobody has scored. */
+    val leader: Pair<String, Int>?
+        get() = scores.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.toPair()
+
+    companion object {
+        const val DEFAULT_PLAYERS = 5
+        const val MAX_NAME = 24
+    }
+}
+
+/**
+ * What survives the app being closed: the house rules, every named board, and
+ * the categories the table wrote itself.
  *
  * This is a separate type from [GameSettings] on purpose. `game/` is kept free
  * of every dependency, serialization included, because that is what lets the
@@ -57,6 +122,96 @@ data class StoredPack(
  */
 @Serializable
 data class SessionSnapshot(
+    val version: Int = SCHEMA,
+    val rules: HouseRules = HouseRules(),
+    val games: List<SavedGame> = emptyList(),
+    val customPacks: List<StoredPack> = emptyList(),
+) {
+    /**
+     * Repairs a snapshot before it is trusted.
+     *
+     * Stored data outlives the code that wrote it: a category can be renamed, a
+     * cap can change, a file can be edited. Coercing here means a stale or
+     * damaged snapshot costs the table a setting, not a usable app.
+     */
+    fun repaired(): SessionSnapshot {
+        // Packs are repaired before the selection is, because a category only
+        // survives if the pack it names did.
+        val packs = customPacks
+            .map { it.toPack() }
+            .mapNotNull { CustomPacks.sanitised(it) }
+            .distinctBy { it.id }
+            .map { StoredPack.of(it) }
+        val selectable = WordPacks.categories.toSet() + packs.map { it.id }
+        val known = rules.categories.map { it.lowercase() }.filter { it in selectable }
+
+        val repairedGames = games
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+            .map { it.repaired() }
+            .sortedByDescending { it.updatedAt }
+            // A preferences blob that only ever grows is its own bug. Twenty
+            // named boards is far past what a table will keep; the oldest go.
+            .take(MAX_GAMES)
+
+        return SessionSnapshot(
+            version = SCHEMA,
+            rules = rules.copy(
+                clueLaps = rules.clueLaps.coerceIn(GameSettings.MIN_LAPS, GameSettings.MAX_LAPS),
+                clueTurnTimerSeconds = rules.clueTurnTimerSeconds?.coerceIn(5, 60),
+                discussionTimerSeconds = rules.discussionTimerSeconds?.coerceIn(30, 300),
+                categories = known.ifEmpty { WordPacks.categories },
+            ),
+            games = repairedGames,
+            customPacks = packs,
+        )
+    }
+
+    /** The table's own categories, ready for the draw. */
+    fun packs(): List<WordPack> = customPacks.map { it.toPack() }
+
+    companion object {
+        /** 1 was a single unnamed board; 2 is a list of named ones. */
+        const val SCHEMA = 2
+        const val MAX_GAMES = 20
+    }
+}
+
+/** Coerces one board's roster into something that can actually be dealt. */
+private fun SavedGame.repaired(): SavedGame {
+    val names = playerNames
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(GameSettings.MAX_PLAYERS)
+        .ifEmpty { List(GameSettings.MIN_PLAYERS) { "Player ${it + 1}" } }
+    val padded = if (names.size >= GameSettings.MIN_PLAYERS) {
+        names
+    } else {
+        names + (names.size until GameSettings.MIN_PLAYERS)
+            .map { "Player ${it + 1}" }
+            .filter { it !in names }
+    }
+    val cap = maxOf(1, padded.size / GameSettings.PLAYERS_PER_IMPOSTOR)
+    return copy(
+        name = name.trim().take(SavedGame.MAX_NAME).ifBlank { "Saved game" },
+        playerNames = padded,
+        impostorCount = impostorCount.coerceIn(1, cap),
+        scores = scores.filterKeys { it.isNotBlank() },
+        roundNumber = maxOf(0, roundNumber),
+    )
+}
+
+/**
+ * Version 1 of the stored session: one unnamed board, with the house rules
+ * sitting beside it at the top level.
+ *
+ * Kept as its own type rather than as nullable fields on [SessionSnapshot],
+ * which would mean carrying five dead keys in every write for ever. Reading it
+ * is the only thing it does; nothing writes this shape again.
+ */
+@Serializable
+data class LegacySnapshot(
     val playerNames: List<String> = List(5) { "Player ${it + 1}" },
     val impostorCount: Int = 1,
     val clueLaps: Int = 2,
@@ -71,81 +226,34 @@ data class SessionSnapshot(
     val customPacks: List<StoredPack> = emptyList(),
 ) {
     /**
-     * Repairs a snapshot before it is trusted.
+     * Folds the one board into the list, keeping its roster and its scoreboard.
      *
-     * Stored data outlives the code that wrote it: a category can be renamed, a
-     * cap can change, a file can be edited. Coercing here means a stale or
-     * damaged snapshot costs the table a setting, not a usable app.
+     * It is kept whether or not it was ever played: somebody is mid-session as
+     * this ships, and a table that typed five names should not find them gone.
+     * The name is the one thing version 1 could not hold, so it gets a plain one.
      */
-    fun repaired(): SessionSnapshot {
-        val names = playerNames
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(GameSettings.MAX_PLAYERS)
-            .ifEmpty { List(3) { "Player ${it + 1}" } }
-        val padded = if (names.size >= GameSettings.MIN_PLAYERS) {
-            names
-        } else {
-            names + (names.size until GameSettings.MIN_PLAYERS).map { "Player ${it + 1}" }
-                .filter { it !in names }
-        }
-        // Packs are repaired before the selection is, because a category only
-        // survives if the pack it names did.
-        val packs = customPacks
-            .map { it.toPack() }
-            .mapNotNull { CustomPacks.sanitised(it) }
-            .distinctBy { it.id }
-            .map { StoredPack.of(it) }
-        val selectable = WordPacks.categories.toSet() + packs.map { it.id }
-        val known = categories.map { it.lowercase() }.filter { it in selectable }
-        val cap = maxOf(1, padded.size / GameSettings.PLAYERS_PER_IMPOSTOR)
-        return copy(
-            playerNames = padded,
-            impostorCount = impostorCount.coerceIn(1, cap),
-            clueLaps = clueLaps.coerceIn(GameSettings.MIN_LAPS, GameSettings.MAX_LAPS),
-            clueTurnTimerSeconds = clueTurnTimerSeconds?.coerceIn(5, 60),
-            discussionTimerSeconds = discussionTimerSeconds?.coerceIn(30, 300),
-            categories = known.ifEmpty { WordPacks.categories },
-            scores = scores.filterKeys { it.isNotBlank() },
-            customPacks = packs,
-        )
-    }
-
-    /** The table's own categories, ready for the draw. */
-    fun packs(): List<WordPack> = customPacks.map { it.toPack() }
-
-    fun toSettings(): GameSettings = GameSettings(
-        playerNames = playerNames,
-        impostorCount = impostorCount,
-        clueLaps = clueLaps,
-        hintsForImpostors = hintsForImpostors,
-        impostorsKnowEachOther = impostorsKnowEachOther,
-        clueTurnTimerSeconds = clueTurnTimerSeconds,
-        discussionTimerSeconds = discussionTimerSeconds,
-        categories = categories.toSet(),
+    fun migrate(now: Long): SessionSnapshot = SessionSnapshot(
+        version = SessionSnapshot.SCHEMA,
+        rules = HouseRules(
+            clueLaps = clueLaps,
+            hintsForImpostors = hintsForImpostors,
+            impostorsKnowEachOther = impostorsKnowEachOther,
+            clueTurnTimerSeconds = clueTurnTimerSeconds,
+            discussionTimerSeconds = discussionTimerSeconds,
+            categories = categories,
+        ),
+        games = listOf(
+            SavedGame(
+                id = "migrated-v1",
+                name = "Saved game",
+                updatedAt = now,
+                playerNames = playerNames,
+                impostorCount = impostorCount,
+                scores = scores,
+                roundNumber = roundNumber,
+                usedWords = usedWords,
+            ),
+        ),
+        customPacks = customPacks,
     )
-
-    companion object {
-        fun of(
-            settings: GameSettings,
-            scores: Map<String, Int>,
-            roundNumber: Int,
-            usedWords: Set<String>,
-            customPacks: List<WordPack>,
-        ) = SessionSnapshot(
-            playerNames = settings.playerNames,
-            impostorCount = settings.impostorCount,
-            clueLaps = settings.clueLaps,
-            hintsForImpostors = settings.hintsForImpostors,
-            impostorsKnowEachOther = settings.impostorsKnowEachOther,
-            clueTurnTimerSeconds = settings.clueTurnTimerSeconds,
-            discussionTimerSeconds = settings.discussionTimerSeconds,
-            categories = settings.categories.toList(),
-            scores = scores,
-            roundNumber = roundNumber,
-            usedWords = usedWords.toList(),
-            customPacks = customPacks.map { StoredPack.of(it) },
-        )
-    }
 }

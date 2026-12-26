@@ -98,62 +98,141 @@ beforeEach(async () => {
   click('new-game');
 });
 
-describe('the menu', () => {
-  it('is the front door, and has nothing to continue on a clean store', async () => {
+describe('the menu and the saved games', () => {
+  it('is the front door, with nothing saved on a clean store', async () => {
     await reload();
     expect(page()).toContain('Impostor');
-    expect(page()).toContain('Nothing to continue yet');
+    expect(page()).toContain('Nothing saved yet');
     expect(has('new-game')).toBe(true);
     expect(has('continue')).toBe(false);
     expect(all('name')).toHaveLength(0);
   });
 
-  it('offers to continue a board, and says what is on it', async () => {
+  it('names a new game, and saves it once it is dealt', () => {
+    expect(page()).toContain('New game');
+    expect((all('game-name')[0] as HTMLInputElement).value).toBe('Game 1');
+
+    click('menu');
+    // Named but never dealt, so there is nothing to continue: a draft board
+    // does not join the list.
+    expect(has('continue')).toBe(false);
+
+    click('new-game');
     playARound();
     click('setup');
     click('menu');
-    expect(has('continue')).toBe(true);
-    expect(page()).toContain('1 round played');
+    expect(page()).toContain('One saved game');
     click('continue');
-    expect(page()).toContain('Deal round 2');
+    expect(page()).toContain('Game 1');
+    expect(page()).toContain('1 round');
   });
 
-  it('clears the board on a new game, but only after asking', async () => {
+  it('keeps two games apart, each with its own board', () => {
+    type('game-name', 'Friday');
     playARound();
     click('setup');
     click('menu');
-    click('new-game');
-    expect(page()).toContain('Clear the board?');
-
-    click('new-game-cancel');
-    expect(page()).not.toContain('Clear the board?');
-    expect(has('continue')).toBe(true);
 
     click('new-game');
-    click('new-game-confirm');
-    expect(page()).toContain('Deal the cards');
-    expect(page()).not.toContain('Scoreboard');
+    type('game-name', 'Saturday');
+    click('add');
+    playARound();
+    click('setup');
+    click('menu');
 
-    // And it stuck: the cleared board is what a reload finds.
+    expect(page()).toContain('2 saved games');
+    click('continue');
+    expect(page()).toContain('Friday');
+    expect(page()).toContain('Saturday');
+
+    // The second board took its roster from the first and then grew by one.
+    const saturday = all('game-open').find((el) => el.textContent?.includes('Saturday'))!;
+    saturday.click();
+    expect(all('name')).toHaveLength(6);
+    expect(page()).toContain('Deal round 2');
+
+    click('menu');
+    click('continue');
+    const friday = all('game-open').find((el) => el.textContent?.includes('Friday'))!;
+    friday.click();
+    expect(all('name')).toHaveLength(5);
+  });
+
+  it('forgets a game, but only after asking', async () => {
+    type('game-name', 'Friday');
+    playARound();
+    click('setup');
+    click('menu');
+    click('continue');
+
+    click('game-ask-delete');
+    expect(page()).toContain('Forget Friday?');
+    click('game-keep');
+    expect(page()).toContain('Friday');
+
+    click('game-ask-delete');
+    click('game-delete');
+    expect(page()).toContain('Nothing saved');
+
     await reload();
     expect(has('continue')).toBe(false);
   });
 
-  it('keeps the roster when the board is cleared', () => {
-    click('add');
-    expect(all('name')).toHaveLength(6);
+  it('refuses to deal a game with no name', () => {
+    type('game-name', '   ');
+    expect(live('deal')).toHaveLength(0);
+    type('game-name', 'Friday');
+    expect(live('deal')).toHaveLength(1);
+  });
+
+  it('escapes a game name that would otherwise inject markup', () => {
+    const nasty = '<img src=x>';
+    type('game-name', nasty);
     playARound();
     click('setup');
     click('menu');
-    click('new-game');
-    click('new-game-confirm');
-    expect(all('name')).toHaveLength(6);
+    click('continue');
+    expect(app().querySelector('img')).toBeNull();
+    expect(page()).toContain(nasty);
+  });
+
+  it('migrates the single board version 1 stored, rather than dropping it', async () => {
+    localStorage.setItem(
+      'impostor.session.v1',
+      JSON.stringify({
+        settings: {
+          playerNames: ['Aisha', 'Ben', 'Cal', 'Dee'],
+          impostorCount: 1,
+          clueLaps: 3,
+          hintsForImpostors: false,
+          impostorsKnowEachOther: false,
+          clueTurnTimerSeconds: null,
+          discussionTimerSeconds: null,
+          categories: ['food'],
+        },
+        scores: { Aisha: 4 },
+        usedWords: ['trampoline'],
+        roundNumber: 2,
+        customPacks: [],
+      }),
+    );
+    await reload();
+
+    expect(page()).toContain('One saved game');
+    click('continue');
+    expect(page()).toContain('Saved game');
+    expect(page()).toContain('2 rounds');
+    const open = all('game-open')[0]!;
+    open.click();
+    expect(all('name')).toHaveLength(4);
+    expect(page()).toContain('Deal round 3');
+    expect(page()).toContain('Aisha');
   });
 });
 
 describe('the page', () => {
   it('opens on the setup screen with the stored defaults', () => {
-    expect(page()).toContain('Set up');
+    expect(page()).toContain('New game');
     expect(page()).toContain('Players');
     expect(all('name')).toHaveLength(5);
     expect(live('deal')).toHaveLength(1);
@@ -208,6 +287,7 @@ describe('the page', () => {
 
     await reload();
     click('continue');
+    click('game-open');
 
     expect(all('name')).toHaveLength(6);
     expect(page()).toContain('Scoreboard');

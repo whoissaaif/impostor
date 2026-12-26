@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import io.github.whoissaaif.impostor.data.SavedGame
 import io.github.whoissaaif.impostor.game.GameSettings
 import io.github.whoissaaif.impostor.game.WordPacks
 import io.github.whoissaaif.impostor.ui.GameViewModel
@@ -37,18 +38,38 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 private const val DEFAULT_CLUE_TIMER = 15
 private const val DEFAULT_DISCUSSION_TIMER = 90
 
-/** Everything the table agrees before a card is dealt. */
+/**
+ * Who is playing, under what name.
+ *
+ * The house rules used to be here too; they moved to the settings screen. What
+ * is left is the one thing that changes every single game — who turned up, and
+ * therefore how many impostors the count allows.
+ *
+ * @param game passed rather than read off the view model, so the screen cannot
+ *   be composed without a board open.
+ */
 @Composable
-fun SetupScreen(vm: GameViewModel) {
+fun SetupScreen(vm: GameViewModel, game: SavedGame) {
     val settings = vm.settings
     val problems = vm.problems
 
     ArcadeScreen {
         ScreenHeader(
-            title = "Set up",
+            title = if (game.hasBeenPlayed) game.name else "New game",
             onBack = vm::openMenu,
             backLabel = "Back to the menu",
         )
+
+        ArcadeSectionLabel("Name")
+        ArcadeSurface {
+            ArcadeTextField(
+                value = game.name,
+                onValueChange = vm::setGameName,
+                placeholder = "Game night",
+                label = "Name of this game",
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         if (vm.scores.isNotEmpty()) {
             Spacer(Modifier.height(0.dp))

@@ -16,6 +16,7 @@ import io.github.whoissaaif.impostor.ui.screens.FinalGuessScreen
 import io.github.whoissaaif.impostor.ui.screens.MenuScreen
 import io.github.whoissaaif.impostor.ui.screens.ResultScreen
 import io.github.whoissaaif.impostor.ui.screens.RevealCardScreen
+import io.github.whoissaaif.impostor.ui.screens.SavedGamesScreen
 import io.github.whoissaaif.impostor.ui.screens.SetupScreen
 import io.github.whoissaaif.impostor.ui.screens.TieVoidedScreen
 import io.github.whoissaaif.impostor.ui.screens.VoteScreen
@@ -55,8 +56,13 @@ fun ImpostorApp(vm: GameViewModel = viewModel(), onExit: () -> Unit = {}) {
         val draft = vm.draft
         when {
             draft != null -> CategoryEditorScreen(vm, draft)
-            vm.screen == Screen.Menu -> MenuScreen(vm, onExit)
-            else -> SetupScreen(vm)
+            else -> when (vm.screen) {
+                Screen.Menu -> MenuScreen(vm, onExit)
+                Screen.Continue -> SavedGamesScreen(vm)
+                // A board is always open on this route; the fallback is only
+                // here so that a bug cannot strand the table on a dead screen.
+                Screen.NewGame -> vm.current?.let { SetupScreen(vm, it) } ?: MenuScreen(vm, onExit)
+            }
         }
         return
     }

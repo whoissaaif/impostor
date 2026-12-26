@@ -6,8 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.whoissaaif.impostor.data.HouseRules
+import io.github.whoissaaif.impostor.data.SavedGame
 import io.github.whoissaaif.impostor.data.SessionSnapshot
 import io.github.whoissaaif.impostor.data.SessionStore
+import io.github.whoissaaif.impostor.data.StoredPack
 import io.github.whoissaaif.impostor.game.CustomPacks
 import io.github.whoissaaif.impostor.game.GameSettings
 import io.github.whoissaaif.impostor.game.Phase
@@ -46,14 +49,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    var settings by mutableStateOf(
-        GameSettings(
-            playerNames = List(5) { "Player ${it + 1}" },
-            impostorCount = 1,
-            categories = WordPacks.categories.toSet(),
-        ),
-    )
+    /** The table's house rules, shared by every board on the device. */
+    var rules by mutableStateOf(HouseRules())
         private set
+
+    /**
+     * Every named board, newest first. What "Continue game" lists.
+     *
+     * [current] is not necessarily one of these: a game that has been named but
+     * never dealt is a draft, and joins the list only when the first round is
+     * dealt. Otherwise an indecisive table would leave a trail of empty boards.
+     */
+    var games by mutableStateOf<List<SavedGame>>(emptyList())
+        private set
+
+    /** The board being set up or played, or null on the menu. */
+    var current by mutableStateOf<SavedGame?>(null)
+        private set
+
+    /**
+     * What a round is dealt from: the house rules plus whichever board is open.
+     *
+     * Derived rather than stored, so there is exactly one copy of every setting
+     * and no chance of the two drifting. The fallback matters only to a screen
+     * that reads it with no game open, which no screen does.
+     */
+    val settings: GameSettings get() = rules.settingsFor(current ?: SavedGame())
 
     /** False until the stored session has been read, to avoid a flash of defaults. */
     var loaded by mutableStateOf(false)
@@ -80,16 +101,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     var openCardId by mutableStateOf<Int?>(null)
         private set
 
-    /** Points by player name. Names are unique, which [GameSettings] enforces. */
-    var scores by mutableStateOf<Map<String, Int>>(emptyMap())
-        private set
+    /** Points by player name on the open board. Names are unique per game. */
+    val scores: Map<String, Int> get() = current?.scores.orEmpty()
 
-    /** Words already played, so a table never repeats one. */
-    var usedWords by mutableStateOf<Set<String>>(emptySet())
-        private set
+    /** Words already played on this board, so a table never repeats one. */
+    val usedWords: Set<String> get() = current?.usedWords?.toSet().orEmpty()
 
-    var roundNumber by mutableStateOf(0)
-        private set
+    val roundNumber: Int get() = current?.roundNumber ?: 0
 
     /** The categories this table has written for itself. */
     var customPacks by mutableStateOf<List<WordPack>>(emptyList())
@@ -114,6 +132,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     val problems: List<String> get() = buildList {
+        if (current?.name.isNullOrBlank()) add("Name the game")
         addAll(settings.validate())
         // A selection can point at a category that no longer holds anything —
         // a deleted pack, a stored id from an older build. Saying so beats a
@@ -143,10 +162,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val snapshot = store.snapshot.first()
-            settings = snapshot.toSettings()
-            scores = snapshot.scores
-            roundNumber = snapshot.roundNumber
-            usedWords = snapshot.usedWords.toSet()
+            rules = snapshot.rules
+            games = snapshot.games
             customPacks = snapshot.packs()
             loaded = true
         }
@@ -168,78 +185,106 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Writes immediately. Used for scoring, which is too valuable to debounce. */
     private fun persistNow() {
-        viewModelScope.launch {
-            store.save(
-                SessionSnapshot.of(settings, scores, roundNumber, usedWords, customPacks),
-            )
+        val snapshot = SessionSnapshot(
+            rules = rules,
+            games = games,
+            customPacks = customPacks.map { StoredPack.of(it) },
+        )
+        viewModelScope.launch { store.save(snapshot) }
+    }
+
+    /**
+     * Rewrites the open board and, if it is already saved, its entry in the list.
+     *
+     * A board that has not been dealt yet is a draft and stays out of the list;
+     * see [games]. [startRound] is what commits one.
+     */
+    private fun editGame(change: (SavedGame) -> SavedGame) {
+        val open = current ?: return
+        val next = change(open).copy(updatedAt = System.currentTimeMillis())
+        current = next
+        if (games.any { it.id == next.id }) {
+            games = (listOf(next) + games.filterNot { it.id == next.id })
         }
+        touch()
+    }
+
+    /** Puts the open board into the list, newest first. */
+    private fun commitGame() {
+        val open = current ?: return
+        games = listOf(open) + games.filterNot { it.id == open.id }
     }
 
     // ------------------------------------------------------------- settings
 
-    fun setPlayerName(index: Int, name: String) {
-        val names = settings.playerNames.toMutableList()
-        if (index !in names.indices) return
-        names[index] = name
-        settings = settings.copy(playerNames = names)
-        touch()
+    // ------------------------------------------------ this game's own table
+
+    fun setGameName(name: String) = editGame { it.copy(name = name.take(SavedGame.MAX_NAME)) }
+
+    fun setPlayerName(index: Int, name: String) = editGame { game ->
+        if (index !in game.playerNames.indices) {
+            game
+        } else {
+            game.copy(playerNames = game.playerNames.mapIndexed { i, old -> if (i == index) name else old })
+        }
     }
 
-    fun addPlayer() {
-        if (settings.playerCount >= GameSettings.MAX_PLAYERS) return
-        val taken = settings.playerNames.toSet()
-        val fresh = generateSequence(settings.playerCount + 1) { it + 1 }
-            .map { "Player $it" }
-            .first { it !in taken }
-        settings = settings.copy(playerNames = settings.playerNames + fresh)
-        touch()
+    fun addPlayer() = editGame { game ->
+        if (game.playerNames.size >= GameSettings.MAX_PLAYERS) {
+            game
+        } else {
+            val taken = game.playerNames.toSet()
+            val fresh = generateSequence(game.playerNames.size + 1) { it + 1 }
+                .map { "Player $it" }
+                .first { it !in taken }
+            game.copy(playerNames = game.playerNames + fresh)
+        }
     }
 
-    fun removePlayer(index: Int) {
-        if (settings.playerCount <= GameSettings.MIN_PLAYERS) return
-        val names = settings.playerNames.toMutableList().also { it.removeAt(index) }
-        settings = settings.copy(playerNames = names).clampImpostors()
-        touch()
+    fun removePlayer(index: Int) = editGame { game ->
+        if (game.playerNames.size <= GameSettings.MIN_PLAYERS) {
+            game
+        } else {
+            game.copy(playerNames = game.playerNames.filterIndexed { i, _ -> i != index })
+                .clampImpostors()
+        }
     }
 
-    fun setImpostorCount(count: Int) {
-        settings = settings.copy(impostorCount = count).clampImpostors()
-        touch()
-    }
+    fun setImpostorCount(count: Int) = editGame { it.copy(impostorCount = count).clampImpostors() }
+
+    // --------------------------------------------------------- house rules
 
     fun setClueLaps(laps: Int) {
-        settings = settings.copy(
-            clueLaps = laps.coerceIn(GameSettings.MIN_LAPS, GameSettings.MAX_LAPS),
-        )
+        rules = rules.copy(clueLaps = laps.coerceIn(GameSettings.MIN_LAPS, GameSettings.MAX_LAPS))
         touch()
     }
 
     fun setHints(on: Boolean) {
-        settings = settings.copy(hintsForImpostors = on)
+        rules = rules.copy(hintsForImpostors = on)
         touch()
     }
 
     fun setImpostorsKnowEachOther(on: Boolean) {
-        settings = settings.copy(impostorsKnowEachOther = on)
+        rules = rules.copy(impostorsKnowEachOther = on)
         touch()
     }
 
     fun setClueTimer(seconds: Int?) {
-        settings = settings.copy(clueTurnTimerSeconds = seconds)
+        rules = rules.copy(clueTurnTimerSeconds = seconds)
         touch()
     }
 
     fun setDiscussionTimer(seconds: Int?) {
-        settings = settings.copy(discussionTimerSeconds = seconds)
+        rules = rules.copy(discussionTimerSeconds = seconds)
         touch()
     }
 
     fun toggleCategory(category: String) {
-        val next = settings.categories.toMutableSet()
+        val next = rules.categories.toMutableList()
         if (!next.remove(category)) next += category
         // Never let the table deselect everything: there would be nothing to deal.
         if (next.isNotEmpty()) {
-            settings = settings.copy(categories = next)
+            rules = rules.copy(categories = next)
             touch()
         }
     }
@@ -323,7 +368,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             customPacks + saved
         }
-        settings = settings.copy(categories = settings.categories + saved.id)
+        if (saved.id !in rules.categories) rules = rules.copy(categories = rules.categories + saved.id)
         draft = null
         persistNow()
     }
@@ -336,38 +381,47 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun deletePack(id: String) {
         customPacks = customPacks.filterNot { it.id == id }
-        val remaining = settings.categories - id
-        settings = settings.copy(
-            categories = remaining.ifEmpty { WordPacks.categories.toSet() },
-        )
+        val remaining = rules.categories - id
+        rules = rules.copy(categories = remaining.ifEmpty { WordPacks.categories })
         draft = null
         persistNow()
     }
 
     /** Trimming the table can leave more impostors than the new size allows. */
-    private fun GameSettings.clampImpostors(): GameSettings =
-        copy(impostorCount = impostorCount.coerceIn(1, maxImpostors))
+    private fun SavedGame.clampImpostors(): SavedGame {
+        val cap = maxOf(1, playerNames.size / GameSettings.PLAYERS_PER_IMPOSTOR)
+        return copy(impostorCount = impostorCount.coerceIn(1, cap))
+    }
 
     // ---------------------------------------------------------------- round
 
     fun startRound() {
         if (problems.isNotEmpty()) return
+        val open = current ?: return
 
         // Reuse words rather than refuse to deal: a table that has played out a
         // category should not hit a dead end mid-evening.
-        var drawn = WordPacks.draw(settings.categories, usedWords, custom = customPacks)
-        if (drawn == null) {
-            usedWords = emptySet()
+        val played = open.usedWords.toSet()
+        var drawn = WordPacks.draw(settings.categories, played, custom = customPacks)
+        val reused = drawn == null
+        if (reused) {
             drawn = WordPacks.draw(settings.categories, emptySet(), custom = customPacks)
         }
         val secret = drawn ?: return
 
-        usedWords = usedWords + secret.word.lowercase()
-        roundNumber += 1
+        editGame { game ->
+            game.copy(
+                usedWords = if (reused) listOf(secret.word.lowercase())
+                else game.usedWords + secret.word.lowercase(),
+                roundNumber = game.roundNumber + 1,
+            )
+        }
+        // Dealing is what turns a named draft into a saved game.
+        commitGame()
         lastAward = emptyMap()
         openCardId = null
         round = RoundEngine.deal(settings, secret)
-        touch()
+        persistNow()
     }
 
     fun backToSetup() {
@@ -376,44 +430,111 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         screen = Screen.NewGame
     }
 
-    // ----------------------------------------------------------- navigation
+    /**
+     * Leaves a round in progress, keeping the board.
+     *
+     * The round itself is dropped rather than saved: the secret word is never
+     * written to storage, which is the whole reason a round outlives nothing.
+     * The board — its name, roster and scoreboard — is already saved, and the
+     * round just dealt still counts as played.
+     */
+    fun saveAndLeave() {
+        persistNow()
+        openMenu()
+    }
 
     /**
-     * Whether there is a board worth coming back to.
+     * Leaves a round in progress and undoes the deal.
      *
-     * A round number without scores is still a game — a table can play a round
-     * the impostors win off a second tie and nobody scores — so either one on
-     * its own counts.
+     * The round number goes back and the word returns to the pool, so an
+     * abandoned round costs the table nothing. Points cannot be affected:
+     * nothing is banked until a round is over.
      */
-    val hasSavedGame: Boolean get() = roundNumber > 0 || scores.isNotEmpty()
+    fun abandonRound() {
+        val word = round?.secret?.word?.lowercase()
+        editGame { game ->
+            game.copy(
+                roundNumber = maxOf(0, game.roundNumber - 1),
+                usedWords = game.usedWords.filterNot { it == word },
+            )
+        }
+        persistNow()
+        openMenu()
+    }
+
+    // ----------------------------------------------------------- navigation
+
+    /** Whether there is a board worth coming back to. */
+    val hasSavedGame: Boolean get() = games.isNotEmpty()
 
     /** Back to the front door, abandoning any round in progress. */
     fun openMenu() {
         round = null
         openCardId = null
         draft = null
+        current = null
         screen = Screen.Menu
     }
 
     /**
-     * Starts over: the scoreboard, the round count and the played words all go.
+     * Names a fresh board and opens it.
      *
-     * This is the fix for having no way back to zero. [resetScores] has existed
-     * since the first commit and nothing on Android ever called it — the setup
-     * screen offered no equivalent of the web build's "Clear the board", so a
-     * table that had played five rounds was stuck on "Deal round 6" for ever.
-     *
-     * The roster is deliberately kept: it is usually the same people, and
-     * retyping five names to start a fresh board would be its own papercut.
+     * It is a draft until the first round is dealt: see [games]. The roster is
+     * copied from the most recent board, because it is usually the same people
+     * and retyping five names to start a fresh one would be its own papercut.
      */
     fun newGame() {
-        resetScores()
+        val previous = games.firstOrNull()
+        current = SavedGame(
+            id = freshId(),
+            name = freshName(),
+            updatedAt = System.currentTimeMillis(),
+            playerNames = previous?.playerNames ?: List(SavedGame.DEFAULT_PLAYERS) { "Player ${it + 1}" },
+            impostorCount = previous?.impostorCount ?: 1,
+        )
+        round = null
+        openCardId = null
         screen = Screen.NewGame
     }
 
-    /** Picks the saved board back up, roster, scores and all. */
-    fun continueGame() {
+    /** Opens the list of saved boards. */
+    fun openSavedGames() {
+        screen = Screen.Continue
+    }
+
+    /** Picks a saved board back up, roster, scores and all. */
+    fun openGame(id: String) {
+        val game = games.firstOrNull { it.id == id } ?: return
+        current = game
+        round = null
+        openCardId = null
         screen = Screen.NewGame
+    }
+
+    /** Forgets a board. The open one goes with it, if that is the one named. */
+    fun deleteGame(id: String) {
+        games = games.filterNot { it.id == id }
+        if (current?.id == id) current = null
+        persistNow()
+    }
+
+    /** "Game 3", or the next number that is not already taken. */
+    private fun freshName(): String {
+        val taken = games.map { it.name.trim().lowercase() }.toSet()
+        return generateSequence(games.size + 1) { it + 1 }
+            .map { "Game $it" }
+            .first { it.lowercase() !in taken }
+    }
+
+    /**
+     * An id unique within the list. The clock is enough — two boards cannot be
+     * created in the same millisecond by one pair of thumbs — and the fallback
+     * covers a clock that went backwards.
+     */
+    private fun freshId(): String {
+        val now = System.currentTimeMillis()
+        val taken = games.map { it.id }.toSet()
+        return generateSequence(now) { it + 1 }.map { "g$it" }.first { it !in taken }
     }
 
     // --------------------------------------------------------------- reveal
@@ -479,20 +600,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun bank(state: RoundState) {
         val award = RoundEngine.awardPoints(state)
         lastAward = award
-        scores = scores.toMutableMap().apply {
+        editGame { game ->
+            val banked = game.scores.toMutableMap()
             award.forEach { (id, points) ->
                 val name = state.player(id).name
-                this[name] = (this[name] ?: 0) + points
+                banked[name] = (banked[name] ?: 0) + points
             }
+            game.copy(scores = banked)
         }
-        persistNow()
-    }
-
-    fun resetScores() {
-        scores = emptyMap()
-        roundNumber = 0
-        usedWords = emptySet()
-        lastAward = emptyMap()
         persistNow()
     }
 

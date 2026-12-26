@@ -5,7 +5,6 @@ import {
   MIN_LAPS,
   MIN_PLAYERS,
   validate,
-  type GameSettings,
 } from './game/model';
 import {
   advanceSpeaker,
@@ -32,7 +31,16 @@ import {
   withId,
   type WordPack,
 } from './game/customPacks';
-import { load, maxImpostorsFor, save, type Session } from './session';
+import {
+  defaultRoster,
+  load,
+  maxImpostorsFor,
+  MAX_GAME_NAME,
+  save,
+  settingsOf,
+  type SavedGame,
+  type Session,
+} from './session';
 import {
   cardGridScreen,
   categoryEditorScreen,
@@ -43,6 +51,7 @@ import {
   finalGuessScreen,
   resultScreen,
   revealCardScreen,
+  savedGamesScreen,
   setupScreen,
   tieScreen,
   voteScreen,
@@ -52,6 +61,12 @@ const app = document.getElementById('app');
 if (!app) throw new Error('#app is missing from the page');
 
 const session: Session = load();
+
+/**
+ * Which saved board the list is asking about before it forgets one. Screen
+ * state, not session state: a reload has no list open to ask from.
+ */
+let deletingGameId: string | null = null;
 
 // ------------------------------------------------------------------ timers
 
@@ -105,10 +120,12 @@ function render(): void {
     // first because it opens over whichever screen summoned it.
     if (session.draft !== null) {
       html = categoryEditorScreen(session, session.draft);
-    } else if (session.screen === 'menu') {
-      html = menuScreen(session);
+    } else if (session.screen === 'continue') {
+      html = savedGamesScreen(session, deletingGameId);
+    } else if (session.screen === 'setup' && session.current !== null) {
+      html = setupScreen(session, session.current);
     } else {
-      html = setupScreen(session);
+      html = menuScreen(session);
     }
   } else {
     const phase: Phase = round.phase;
@@ -152,53 +169,101 @@ function render(): void {
 
 // ------------------------------------------------------------------ edits
 
-function patch(over: Partial<GameSettings>): void {
-  session.settings = { ...session.settings, ...over };
-  const cap = maxImpostorsFor(session.settings.playerNames);
-  if (session.settings.impostorCount > cap) {
-    session.settings = { ...session.settings, impostorCount: cap };
+/** Rewrites the house rules: what the table sets once and rarely touches. */
+function patchRules(over: Partial<Session['rules']>): void {
+  session.rules = { ...session.rules, ...over };
+  save(session);
+  render();
+}
+
+/**
+ * Rewrites the open board and, if it is already saved, its entry in the list.
+ *
+ * A board that has not been dealt yet is a draft and stays out of the list;
+ * dealing is what commits one.
+ */
+function patchGame(change: (game: SavedGame) => SavedGame, redraw = true): void {
+  const open = session.current;
+  if (open === null) return;
+  const next = { ...change(open), updatedAt: Date.now() };
+  const cap = maxImpostorsFor(next.playerNames);
+  if (next.impostorCount > cap) next.impostorCount = cap;
+  session.current = next;
+  if (session.games.some((g) => g.id === next.id)) {
+    session.games = [next, ...session.games.filter((g) => g.id !== next.id)];
   }
   save(session);
+  if (redraw) render();
+}
+
+/**
+ * Names a fresh board and opens it.
+ *
+ * The roster is copied from the most recent board, because it is usually the
+ * same people and retyping five names would be its own papercut.
+ */
+function newGame(): void {
+  const previous = session.games[0];
+  const taken = new Set(session.games.map((g) => g.name.trim().toLowerCase()));
+  let n = session.games.length + 1;
+  while (taken.has(`game ${n}`)) n += 1;
+  const takenIds = new Set(session.games.map((g) => g.id));
+  let id = `g${Date.now()}`;
+  while (takenIds.has(id)) id = `${id}x`;
+
+  session.current = {
+    id,
+    name: `Game ${n}`,
+    updatedAt: Date.now(),
+    playerNames: previous ? [...previous.playerNames] : [...defaultRoster()],
+    impostorCount: previous ? previous.impostorCount : 1,
+    scores: {},
+    roundNumber: 0,
+    usedWords: [],
+  };
+  session.round = null;
+  session.openCardId = null;
+  session.screen = 'setup';
   render();
 }
 
 const step = (value: number, by: number, lo: number, hi: number): number =>
   Math.min(hi, Math.max(lo, value + by));
 
-/**
- * Starts over: the scoreboard, the round count and the played words all go.
- *
- * The roster is deliberately kept: it is usually the same people, and retyping
- * five names to start a fresh board would be its own papercut.
- */
-function newGame(): void {
-  session.scores = {};
-  session.roundNumber = 0;
-  session.usedWords = [];
-  session.lastAward = {};
-  session.confirmingNewGame = false;
-  session.screen = 'setup';
-  save(session);
-  render();
-}
-
 function startRound(): void {
-  if (validate(session.settings).length > 0) return;
-  if (pool(session.settings.categories, session.customPacks).length === 0) return;
-  const used = new Set(session.usedWords);
-  let secret = draw(session.settings.categories, used, Math.random, session.customPacks);
-  if (secret === null) {
-    session.usedWords = [];
-    secret = draw(session.settings.categories, new Set(), Math.random, session.customPacks);
+  const open = session.current;
+  if (open === null || open.name.trim() === '') return;
+  const settings = settingsOf(session);
+  if (validate(settings).length > 0) return;
+  if (pool(settings.categories, session.customPacks).length === 0) return;
+
+  // Reuse words rather than refuse to deal: a table that has played out a
+  // category should not hit a dead end mid-evening.
+  let secret = draw(settings.categories, new Set(open.usedWords), Math.random, session.customPacks);
+  const reused = secret === null;
+  if (reused) {
+    secret = draw(settings.categories, new Set(), Math.random, session.customPacks);
   }
   if (secret === null) return;
+  const word = secret.word.toLowerCase();
 
-  session.usedWords = [...session.usedWords, secret.word.toLowerCase()];
-  session.roundNumber += 1;
+  patchGame(
+    (game) => ({
+      ...game,
+      usedWords: reused ? [word] : [...game.usedWords, word],
+      roundNumber: game.roundNumber + 1,
+    }),
+    false,
+  );
+  // Dealing is what turns a named draft into a saved game.
+  const dealt = session.current!;
+  if (!session.games.some((g) => g.id === dealt.id)) {
+    session.games = [dealt, ...session.games];
+  }
   session.lastAward = {};
   session.openCardId = null;
   session.handedOver = false;
-  session.round = deal(session.settings, secret);
+  session.round = deal(settings, secret);
   save(session);
   render();
 }
@@ -208,14 +273,14 @@ function bank(round: RoundState): void {
   if (Object.keys(session.lastAward).length > 0) return;
   const award = awardPoints(round);
   const next: Record<number, number> = {};
-  const scores = { ...session.scores };
+  const scores = { ...(session.current?.scores ?? {}) };
   for (const [id, points] of award) {
     next[id] = points;
     const name = round.players.find((p) => p.id === id)!.name;
     scores[name] = (scores[name] ?? 0) + points;
   }
   session.lastAward = next;
-  session.scores = scores;
+  patchGame((game) => ({ ...game, scores }), false);
   save(session);
 }
 
@@ -257,11 +322,8 @@ function saveDraft(): void {
   session.customPacks = existing
     ? session.customPacks.map((p) => (p.id === saved.id ? saved : p))
     : [...session.customPacks, saved];
-  if (!session.settings.categories.includes(saved.id)) {
-    session.settings = {
-      ...session.settings,
-      categories: [...session.settings.categories, saved.id],
-    };
+  if (!session.rules.categories.includes(saved.id)) {
+    session.rules = { ...session.rules, categories: [...session.rules.categories, saved.id] };
   }
   session.draft = null;
   save(session);
@@ -276,9 +338,9 @@ function saveDraft(): void {
  */
 function deletePack(id: string): void {
   session.customPacks = session.customPacks.filter((p) => p.id !== id);
-  const remaining = session.settings.categories.filter((c) => c !== id);
-  session.settings = {
-    ...session.settings,
+  const remaining = session.rules.categories.filter((c) => c !== id);
+  session.rules = {
+    ...session.rules,
     categories: remaining.length > 0 ? remaining : [...categories],
   };
   session.draft = null;
@@ -287,51 +349,58 @@ function deletePack(id: string): void {
 }
 
 function handle(action: string, arg: string | undefined): void {
-  const set = session.settings;
+  const rules = session.rules;
+  const set = settingsOf(session);
   const round = session.round;
   const index = Number(arg);
 
   switch (action) {
-    // --- setup -------------------------------------------------------
-    case 'add': {
+    // --- this game's own table ---------------------------------------
+    case 'add':
       if (set.playerNames.length >= MAX_PLAYERS) return;
-      const taken = new Set(set.playerNames);
-      let n = set.playerNames.length + 1;
-      while (taken.has(`Player ${n}`)) n += 1;
-      return patch({ playerNames: [...set.playerNames, `Player ${n}`] });
-    }
-    case 'remove': {
+      return patchGame((game) => {
+        const taken = new Set(game.playerNames);
+        let n = game.playerNames.length + 1;
+        while (taken.has(`Player ${n}`)) n += 1;
+        return { ...game, playerNames: [...game.playerNames, `Player ${n}`] };
+      });
+    case 'remove':
       if (set.playerNames.length <= MIN_PLAYERS) return;
-      return patch({ playerNames: set.playerNames.filter((_, i) => i !== index) });
-    }
+      return patchGame((game) => ({
+        ...game,
+        playerNames: game.playerNames.filter((_, i) => i !== index),
+      }));
     case 'impostors-up':
     case 'impostors-down':
-      return patch({
+      return patchGame((game) => ({
+        ...game,
         impostorCount: step(
-          set.impostorCount,
+          game.impostorCount,
           action.endsWith('up') ? 1 : -1,
           1,
-          maxImpostorsFor(set.playerNames),
+          maxImpostorsFor(game.playerNames),
         ),
-      });
+      }));
+
+    // --- house rules --------------------------------------------------
     case 'laps-up':
     case 'laps-down':
-      return patch({
-        clueLaps: step(set.clueLaps, action.endsWith('up') ? 1 : -1, MIN_LAPS, MAX_LAPS),
+      return patchRules({
+        clueLaps: step(rules.clueLaps, action.endsWith('up') ? 1 : -1, MIN_LAPS, MAX_LAPS),
       });
     case 'hints':
-      return patch({ hintsForImpostors: !set.hintsForImpostors });
+      return patchRules({ hintsForImpostors: !rules.hintsForImpostors });
     case 'partners':
-      return patch({ impostorsKnowEachOther: !set.impostorsKnowEachOther });
+      return patchRules({ impostorsKnowEachOther: !rules.impostorsKnowEachOther });
     case 'clue-timer':
-      return patch({ clueTurnTimerSeconds: set.clueTurnTimerSeconds === null ? 15 : null });
+      return patchRules({ clueTurnTimerSeconds: rules.clueTurnTimerSeconds === null ? 15 : null });
     case 'talk-timer':
-      return patch({ discussionTimerSeconds: set.discussionTimerSeconds === null ? 90 : null });
+      return patchRules({ discussionTimerSeconds: rules.discussionTimerSeconds === null ? 90 : null });
     case 'clue-seconds-up':
     case 'clue-seconds-down':
-      return patch({
+      return patchRules({
         clueTurnTimerSeconds: step(
-          set.clueTurnTimerSeconds ?? 15,
+          rules.clueTurnTimerSeconds ?? 15,
           action.endsWith('up') ? 5 : -5,
           5,
           60,
@@ -339,9 +408,9 @@ function handle(action: string, arg: string | undefined): void {
       });
     case 'talk-seconds-up':
     case 'talk-seconds-down':
-      return patch({
+      return patchRules({
         discussionTimerSeconds: step(
-          set.discussionTimerSeconds ?? 90,
+          rules.discussionTimerSeconds ?? 90,
           action.endsWith('up') ? 15 : -15,
           30,
           300,
@@ -349,13 +418,13 @@ function handle(action: string, arg: string | undefined): void {
       });
     case 'category': {
       if (arg === undefined) return;
-      const chosen = new Set(set.categories);
+      const chosen = new Set(rules.categories);
       if (!chosen.delete(arg)) chosen.add(arg);
       // Never let the table deselect everything: nothing could be dealt.
       if (chosen.size === 0) return;
       // Filtered through the full id list rather than the built-ins, so the
       // table's own categories survive a toggle.
-      return patch({
+      return patchRules({
         categories: allCategoryIds(session.customPacks).filter((c) => chosen.has(c)),
       });
     }
@@ -379,31 +448,42 @@ function handle(action: string, arg: string | undefined): void {
     case 'pack-delete':
       if (session.draft === null) return;
       return deletePack(session.draft.id);
-    // --- the menu ----------------------------------------------------
+
+    // --- the menu and the saved boards --------------------------------
     case 'menu':
       session.round = null;
       session.openCardId = null;
       session.draft = null;
-      session.confirmingNewGame = false;
+      session.current = null;
+      deletingGameId = null;
       session.screen = 'menu';
       return render();
-    case 'new-game': {
-      // Clearing a board five rounds in is the one irreversible thing on the
-      // menu, so it asks first.
-      const saved = session.roundNumber > 0 || Object.keys(session.scores).length > 0;
-      if (saved) {
-        session.confirmingNewGame = true;
-        return render();
-      }
+    case 'new-game':
       return newGame();
-    }
-    case 'new-game-confirm':
-      return newGame();
-    case 'new-game-cancel':
-      session.confirmingNewGame = false;
-      return render();
     case 'continue':
+      deletingGameId = null;
+      session.screen = 'continue';
+      return render();
+    case 'game-open': {
+      const game = session.games.find((g) => g.id === arg);
+      if (!game) return;
+      session.current = game;
+      session.round = null;
+      session.openCardId = null;
       session.screen = 'setup';
+      return render();
+    }
+    case 'game-ask-delete':
+      deletingGameId = arg ?? null;
+      return render();
+    case 'game-keep':
+      deletingGameId = null;
+      return render();
+    case 'game-delete':
+      session.games = session.games.filter((g) => g.id !== arg);
+      if (session.current?.id === arg) session.current = null;
+      deletingGameId = null;
+      save(session);
       return render();
     case 'deal':
       return startRound();
@@ -492,15 +572,21 @@ app.addEventListener('input', (event) => {
   const action = field.dataset['act'];
   const arg = field.dataset['arg'];
 
-  if (action === 'name') {
-    const index = Number(arg);
-    const names = [...session.settings.playerNames];
-    if (index < 0 || index >= names.length) return;
-    names[index] = field.value;
-    session.settings = { ...session.settings, playerNames: names };
-    save(session);
+  if (action === 'name' || action === 'game-name') {
+    if (action === 'game-name') {
+      patchGame((game) => ({ ...game, name: field.value.slice(0, MAX_GAME_NAME) }), false);
+    } else {
+      const index = Number(arg);
+      const names = [...(session.current?.playerNames ?? [])];
+      if (index < 0 || index >= names.length) return;
+      names[index] = field.value;
+      patchGame((game) => ({ ...game, playerNames: names }), false);
+    }
     const dealButton = app!.querySelector<HTMLButtonElement>('button[data-act="deal"]');
-    if (dealButton) dealButton.disabled = validate(session.settings).length > 0;
+    if (dealButton) {
+      dealButton.disabled =
+        validate(settingsOf(session)).length > 0 || (session.current?.name.trim() ?? '') === '';
+    }
     return;
   }
 
