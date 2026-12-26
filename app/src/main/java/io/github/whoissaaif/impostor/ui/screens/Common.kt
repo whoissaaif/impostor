@@ -4,22 +4,30 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import io.github.whoissaaif.impostor.ui.components.ArcadeSquareButton
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
+import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import kotlinx.coroutines.delay
 
 /**
@@ -45,6 +53,32 @@ fun ArcadeScreen(
         verticalArrangement = Arrangement.spacedBy(gap),
         content = content,
     )
+}
+
+/**
+ * A screen's title with a way back out of it on the left.
+ *
+ * The glyph is marked decorative and the button carries the spoken label, the
+ * same arrangement [ArcadeSquareButton] uses everywhere else: a bare chevron
+ * announces as nothing useful.
+ */
+@Composable
+fun ScreenHeader(
+    title: String,
+    onBack: () -> Unit,
+    backLabel: String,
+    glyph: String = "\u2039",
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ArcadeSquareButton(glyph = glyph, onClick = onBack, label = backLabel)
+        Spacer(Modifier.width(Arcade.Gap))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.displayMedium,
+            color = ArcadeInk,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 /**

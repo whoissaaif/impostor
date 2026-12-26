@@ -13,6 +13,7 @@ import io.github.whoissaaif.impostor.ui.screens.ClueLapScreen
 import io.github.whoissaaif.impostor.ui.screens.DiscussionScreen
 import io.github.whoissaaif.impostor.ui.screens.EliminationScreen
 import io.github.whoissaaif.impostor.ui.screens.FinalGuessScreen
+import io.github.whoissaaif.impostor.ui.screens.MenuScreen
 import io.github.whoissaaif.impostor.ui.screens.ResultScreen
 import io.github.whoissaaif.impostor.ui.screens.RevealCardScreen
 import io.github.whoissaaif.impostor.ui.screens.SetupScreen
@@ -29,12 +30,17 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
  * game state has a screen — forgetting one is a compile error rather than a
  * blank page at the table.
  *
- * Two pieces of screen state are not phases: which card is currently face up
- * during the reveal, and whether the category editor is open. Both live on the
- * view model, because neither is part of a round.
+ * Above a round sits [Screen], which is everything that is not a round at all:
+ * the menu, the new-game sheet and the category editor. Those are not phases,
+ * for the same reason — `Phase` is the round's flow and nothing else — and they
+ * live on the view model because neither is part of a round. So does the one
+ * other piece of screen state, which card is currently face up during a reveal.
+ *
+ * @param onExit what the menu's "Exit" does. The activity passes `finish()`;
+ *   the default does nothing, so a preview or a test can leave it out.
  */
 @Composable
-fun ImpostorApp(vm: GameViewModel = viewModel()) {
+fun ImpostorApp(vm: GameViewModel = viewModel(), onExit: () -> Unit = {}) {
     // The stored session is read asynchronously. Holding the ground colour for
     // that moment avoids showing default names and a zeroed scoreboard first.
     if (!vm.loaded) {
@@ -44,10 +50,14 @@ fun ImpostorApp(vm: GameViewModel = viewModel()) {
 
     val state = vm.round
     if (state == null) {
-        // The category editor is the one screen outside the round, so it is the
-        // one route that is not a Phase. Everything past here is.
+        // Outside a round the route is a Screen, not a Phase. The editor is
+        // checked first because it opens over whichever screen summoned it.
         val draft = vm.draft
-        if (draft == null) SetupScreen(vm) else CategoryEditorScreen(vm, draft)
+        when {
+            draft != null -> CategoryEditorScreen(vm, draft)
+            vm.screen == Screen.Menu -> MenuScreen(vm, onExit)
+            else -> SetupScreen(vm)
+        }
         return
     }
 

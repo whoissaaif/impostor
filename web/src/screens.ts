@@ -93,6 +93,46 @@ function scoreboard(s: Session, cls = 'success'): string {
     <div class="card ${cls}"><div class="scores">${rows}</div></div>`;
 }
 
+// -------------------------------------------------------------------- menu
+
+/**
+ * The front door.
+ *
+ * The setup screen used to be the first thing a table saw, which is why there
+ * was no way back to zero: once a board existed every route led through "Deal
+ * round N". Starting again now lives here.
+ *
+ * There is no "Exit": a tab cannot close itself, and a button that silently
+ * does nothing is worse than no button. The Android build has one.
+ */
+export function menuScreen(s: Session): string {
+  const played = s.roundNumber;
+  const saved = played > 0 || Object.keys(s.scores).length > 0;
+  const leader = Object.entries(s.scores).sort((a, b) => b[1] - a[1])[0];
+  const caption = saved
+    ? `${played} round${played === 1 ? '' : 's'} played` +
+      (leader && leader[1] > 0 ? ` \u00b7 ${leader[0]} leads on ${leader[1]}` : '')
+    : 'Nothing to continue yet.';
+
+  // Clearing a board five rounds in is the one irreversible thing on this
+  // screen, so it asks first.
+  const start = s.confirmingNewGame
+    ? `<div class="card danger">
+        <div class="card-title">Clear the board?</div>
+        <p>${played} rounds and every score go. The players stay.</p>
+        <button class="paper wide" ${act('new-game-confirm')}>Start over</button>
+        <button class="paper wide" ${act('new-game-cancel')}>Keep it</button>
+      </div>`
+    : `<button class="wide" ${act('new-game')}>New game</button>`;
+
+  return `
+    <h1>Impostor</h1>
+    <p class="lede">One device. One secret word. Someone here does not have it.</p>
+    ${start}
+    <button class="info wide" ${act('continue')} ${saved ? '' : 'disabled'}>Continue game</button>
+    <p class="lede" style="font-size:.85rem">${esc(caption)}</p>`;
+}
+
 // ------------------------------------------------------------------- setup
 
 export function setupScreen(s: Session): string {
@@ -128,10 +168,11 @@ export function setupScreen(s: Session): string {
     .join('');
 
   return `
-    <h1>Impostor</h1>
-    <p class="lede">One device. One secret word. Someone here does not have it.</p>
+    <div class="row">
+      <button class="square" ${act('menu')} aria-label="Back to the menu">&lsaquo;</button>
+      <h2 class="grow">Set up</h2>
+    </div>
     ${scoreboard(s)}
-    ${s.roundNumber > 0 ? `<button class="info wide" ${act('reset-scores')}>Clear the board</button>` : ''}
 
     <p class="label">Players &middot; ${set.playerNames.length}</p>
     <div class="card">

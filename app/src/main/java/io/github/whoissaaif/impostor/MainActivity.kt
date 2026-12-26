@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             ImpostorTheme {
-                ImpostorApp()
+                ImpostorApp(onExit = ::finish)
             }
         }
     }

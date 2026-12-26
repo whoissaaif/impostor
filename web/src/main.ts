@@ -36,6 +36,7 @@ import { load, maxImpostorsFor, save, type Session } from './session';
 import {
   cardGridScreen,
   categoryEditorScreen,
+  menuScreen,
   clueScreen,
   discussionScreen,
   eliminationScreen,
@@ -100,9 +101,15 @@ function render(): void {
 
   let html: string;
   if (round === null) {
-    // The category editor is the one screen outside the round, so it is the one
-    // route that is not a phase. Everything past here is.
-    html = session.draft === null ? setupScreen(session) : categoryEditorScreen(session, session.draft);
+    // Outside a round the route is a screen, not a phase. The editor is checked
+    // first because it opens over whichever screen summoned it.
+    if (session.draft !== null) {
+      html = categoryEditorScreen(session, session.draft);
+    } else if (session.screen === 'menu') {
+      html = menuScreen(session);
+    } else {
+      html = setupScreen(session);
+    }
   } else {
     const phase: Phase = round.phase;
     switch (phase.kind) {
@@ -157,6 +164,23 @@ function patch(over: Partial<GameSettings>): void {
 
 const step = (value: number, by: number, lo: number, hi: number): number =>
   Math.min(hi, Math.max(lo, value + by));
+
+/**
+ * Starts over: the scoreboard, the round count and the played words all go.
+ *
+ * The roster is deliberately kept: it is usually the same people, and retyping
+ * five names to start a fresh board would be its own papercut.
+ */
+function newGame(): void {
+  session.scores = {};
+  session.roundNumber = 0;
+  session.usedWords = [];
+  session.lastAward = {};
+  session.confirmingNewGame = false;
+  session.screen = 'setup';
+  save(session);
+  render();
+}
 
 function startRound(): void {
   if (validate(session.settings).length > 0) return;
@@ -355,17 +379,38 @@ function handle(action: string, arg: string | undefined): void {
     case 'pack-delete':
       if (session.draft === null) return;
       return deletePack(session.draft.id);
-    case 'reset-scores':
-      session.scores = {};
-      session.roundNumber = 0;
-      session.usedWords = [];
-      save(session);
+    // --- the menu ----------------------------------------------------
+    case 'menu':
+      session.round = null;
+      session.openCardId = null;
+      session.draft = null;
+      session.confirmingNewGame = false;
+      session.screen = 'menu';
+      return render();
+    case 'new-game': {
+      // Clearing a board five rounds in is the one irreversible thing on the
+      // menu, so it asks first.
+      const saved = session.roundNumber > 0 || Object.keys(session.scores).length > 0;
+      if (saved) {
+        session.confirmingNewGame = true;
+        return render();
+      }
+      return newGame();
+    }
+    case 'new-game-confirm':
+      return newGame();
+    case 'new-game-cancel':
+      session.confirmingNewGame = false;
+      return render();
+    case 'continue':
+      session.screen = 'setup';
       return render();
     case 'deal':
       return startRound();
     case 'setup':
       session.round = null;
       session.openCardId = null;
+      session.screen = 'setup';
       return render();
   }
 

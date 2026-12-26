@@ -81,16 +81,79 @@ function playARound(): void {
   throw new Error('The round never finished');
 }
 
+/** Reloads the page the way a returning visitor does: from storage. */
+async function reload(): Promise<void> {
+  document.body.innerHTML = '<main id="app"></main>';
+  vi.resetModules();
+  await import('./main');
+}
+
 beforeEach(async () => {
   document.body.innerHTML = '<main id="app"></main>';
   localStorage.clear();
   vi.resetModules();
   await import('./main');
+  // Every test but the menu's own starts at the table. On a clean store there
+  // is no board to clear, so "New game" goes straight through.
+  click('new-game');
+});
+
+describe('the menu', () => {
+  it('is the front door, and has nothing to continue on a clean store', async () => {
+    await reload();
+    expect(page()).toContain('Impostor');
+    expect(page()).toContain('Nothing to continue yet');
+    expect(has('new-game')).toBe(true);
+    expect(has('continue')).toBe(false);
+    expect(all('name')).toHaveLength(0);
+  });
+
+  it('offers to continue a board, and says what is on it', async () => {
+    playARound();
+    click('setup');
+    click('menu');
+    expect(has('continue')).toBe(true);
+    expect(page()).toContain('1 round played');
+    click('continue');
+    expect(page()).toContain('Deal round 2');
+  });
+
+  it('clears the board on a new game, but only after asking', async () => {
+    playARound();
+    click('setup');
+    click('menu');
+    click('new-game');
+    expect(page()).toContain('Clear the board?');
+
+    click('new-game-cancel');
+    expect(page()).not.toContain('Clear the board?');
+    expect(has('continue')).toBe(true);
+
+    click('new-game');
+    click('new-game-confirm');
+    expect(page()).toContain('Deal the cards');
+    expect(page()).not.toContain('Scoreboard');
+
+    // And it stuck: the cleared board is what a reload finds.
+    await reload();
+    expect(has('continue')).toBe(false);
+  });
+
+  it('keeps the roster when the board is cleared', () => {
+    click('add');
+    expect(all('name')).toHaveLength(6);
+    playARound();
+    click('setup');
+    click('menu');
+    click('new-game');
+    click('new-game-confirm');
+    expect(all('name')).toHaveLength(6);
+  });
 });
 
 describe('the page', () => {
   it('opens on the setup screen with the stored defaults', () => {
-    expect(page()).toContain('Impostor');
+    expect(page()).toContain('Set up');
     expect(page()).toContain('Players');
     expect(all('name')).toHaveLength(5);
     expect(live('deal')).toHaveLength(1);
@@ -143,9 +206,8 @@ describe('the page', () => {
     const banked = page().match(/Scoreboard/) !== null;
     expect(banked).toBe(true);
 
-    document.body.innerHTML = '<main id="app"></main>';
-    vi.resetModules();
-    await import('./main');
+    await reload();
+    click('continue');
 
     expect(all('name')).toHaveLength(6);
     expect(page()).toContain('Scoreboard');
@@ -238,9 +300,8 @@ describe('the page', () => {
     writeACategory();
     click('pack-save');
 
-    document.body.innerHTML = '<main id="app"></main>';
-    vi.resetModules();
-    await import('./main');
+    await reload();
+    click('new-game');
     expect(page()).toContain('Inside jokes');
 
     click('pack-edit');

@@ -59,6 +59,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     var loaded by mutableStateOf(false)
         private set
 
+    /**
+     * Which screen is up when no round is in progress.
+     *
+     * The app opens on the menu. A round is never persisted, so a cold start
+     * always begins here rather than halfway through a game.
+     */
+    var screen by mutableStateOf(Screen.Menu)
+        private set
+
     /** Null between rounds, which is how the setup screen knows it is up. */
     var round by mutableStateOf<RoundState?>(null)
         private set
@@ -364,6 +373,47 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun backToSetup() {
         round = null
         openCardId = null
+        screen = Screen.NewGame
+    }
+
+    // ----------------------------------------------------------- navigation
+
+    /**
+     * Whether there is a board worth coming back to.
+     *
+     * A round number without scores is still a game — a table can play a round
+     * the impostors win off a second tie and nobody scores — so either one on
+     * its own counts.
+     */
+    val hasSavedGame: Boolean get() = roundNumber > 0 || scores.isNotEmpty()
+
+    /** Back to the front door, abandoning any round in progress. */
+    fun openMenu() {
+        round = null
+        openCardId = null
+        draft = null
+        screen = Screen.Menu
+    }
+
+    /**
+     * Starts over: the scoreboard, the round count and the played words all go.
+     *
+     * This is the fix for having no way back to zero. [resetScores] has existed
+     * since the first commit and nothing on Android ever called it — the setup
+     * screen offered no equivalent of the web build's "Clear the board", so a
+     * table that had played five rounds was stuck on "Deal round 6" for ever.
+     *
+     * The roster is deliberately kept: it is usually the same people, and
+     * retyping five names to start a fresh board would be its own papercut.
+     */
+    fun newGame() {
+        resetScores()
+        screen = Screen.NewGame
+    }
+
+    /** Picks the saved board back up, roster, scores and all. */
+    fun continueGame() {
+        screen = Screen.NewGame
     }
 
     // --------------------------------------------------------------- reveal
@@ -442,6 +492,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         scores = emptyMap()
         roundNumber = 0
         usedWords = emptySet()
+        lastAward = emptyMap()
         persistNow()
     }
 

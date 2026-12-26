@@ -32,8 +32,6 @@ import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
-import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
-import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
 private const val DEFAULT_CLUE_TIMER = 15
@@ -46,11 +44,10 @@ fun SetupScreen(vm: GameViewModel) {
     val problems = vm.problems
 
     ArcadeScreen {
-        Text("Impostor", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
-        Text(
-            "One phone. One secret word. Someone at this table does not have it.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = ArcadeMuted,
+        ScreenHeader(
+            title = "Set up",
+            onBack = vm::openMenu,
+            backLabel = "Back to the menu",
         )
 
         if (vm.scores.isNotEmpty()) {
