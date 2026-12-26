@@ -405,10 +405,16 @@ describe('the final guess and scoring', () => {
 describe('the word packs', () => {
   const everyWord = categories.flatMap((c) => [...pack(c)]);
 
-  it('matches the Kotlin packs in size', () => {
-    // Both sides are generated from one source; a mismatch means drift.
+  it('ships enough words in every category to carry an evening', () => {
+    // Not an exact count: CI proves the two sides agree by regenerating this
+    // file and diffing it, so restating the total here would only be a number
+    // to bump. What is worth asserting is the floor — a single category has to
+    // hold enough that a keen table does not play it out in an hour.
     expect(categories).toHaveLength(6);
-    expect(everyWord).toHaveLength(60);
+    for (const category of categories) {
+      expect(pack(category).length).toBeGreaterThanOrEqual(25);
+    }
+    expect(everyWord.length).toBeGreaterThanOrEqual(150);
   });
 
   it('carries three one-word hints that never give the word away', () => {

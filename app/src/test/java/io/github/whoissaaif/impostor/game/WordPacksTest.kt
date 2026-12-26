@@ -14,15 +14,21 @@ import kotlin.random.Random
  */
 class WordPacksTest {
 
+    private val MIN_PER_CATEGORY = 25
+
     private val everyWord: List<SecretWord>
         get() = WordPacks.categories.flatMap { WordPacks.pack(it) }
 
     @Test
-    fun `every category ships words`() {
+    fun `every category ships enough words to carry an evening`() {
+        // A floor rather than an exact count. One category on its own has to
+        // hold enough that a keen table does not play it out in an hour, which
+        // ten words does not.
         WordPacks.categories.forEach { category ->
-            assertTrue("$category is empty", WordPacks.pack(category).isNotEmpty())
+            val size = WordPacks.pack(category).size
+            assertTrue("$category holds only $size words", size >= MIN_PER_CATEGORY)
         }
-        assertTrue(everyWord.size >= 50)
+        assertTrue(everyWord.size >= MIN_PER_CATEGORY * WordPacks.categories.size)
     }
 
     @Test

@@ -1,10 +1,13 @@
 /**
  * Generates src/game/words.generated.ts from the Kotlin word packs.
  *
- * The Kotlin file is the single source of truth. Hand-copying sixty word and
- * hint sets into a second language is exactly the kind of duplication that
- * drifts silently, so it is generated instead and the result committed, which
- * keeps the web build free of any extra step.
+ * The Kotlin file is the single source of truth. Hand-copying a hundred and
+ * fifty word and hint sets into a second language is exactly the kind of
+ * duplication that drifts silently, so it is generated instead and the result
+ * committed, which keeps the web build free of any extra step.
+ *
+ * Categories a table writes itself do not come through here: they are not
+ * content we ship, so they live in storage on each platform instead.
  *
  *   node scripts/sync-words.mjs
  */
