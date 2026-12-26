@@ -272,6 +272,7 @@ to settle on the spot and are already in; the rest are open.
 | 17 | Drop the saved-game caption under "Continue game" | `done` |
 | 18 | The back gesture leaves the app instead of going back | `done` |
 | 19 | Raise the player cap from 10 to 20 | `todo` |
+| 20 | Hold to reveal, so a mis-tap exposes nothing | `todo` |
 
 Items 12, 13 and 14 are **one artifact, not three**. They are all asking the
 same question — what this app should look like — and answering them separately
@@ -448,6 +449,51 @@ stepper both read the cap, and both engine test suites loop
 
 Also needs updating: `README.md` and `CONTRIBUTING.md` both open with "3–10
 players", and the README's rules section says "1 to 3 impostors".
+
+## 20. Hold to reveal, so a mis-tap exposes nothing — `todo`
+
+On "Pick a card" everyone taps their own name. Nothing stops somebody tapping
+the wrong one, and today the next screen shows the word — or the word IMPOSTOR
+— the instant it opens. One fumbled tap and the round is over, with no way back
+and nothing on screen to tell the table it happened.
+
+The fix is small and does not change the flow. Keep the reveal screen, but hand
+it over face down: the card shows its back, and the word appears only while a
+finger is held on it. Release and it flips back.
+
+That gives a mis-tap somewhere to go. Open the wrong card, hold nothing, back
+out — see item 18, where backing out of an open card already leaves it unread.
+The two together make a wrong tap fully recoverable, which neither does alone.
+
+It is also better for the case it was not designed for: the word is on screen
+only while somebody is deliberately holding it down, so it cannot be left face
+up when the phone is handed on, and it cannot be read over a shoulder for
+longer than the owner allows.
+
+Both cards need it — the word and, for an impostor, the hint. A hint alone
+still gives the game away.
+
+Worth deciding before it is built:
+
+- **What counts as seen.** "Got it — pass it on" marks the card read and may
+  open the first lap. With a face-down card somebody can confirm without ever
+  having looked, so the button should stay disabled until the card has been
+  held at least once. Otherwise a mis-tap becomes a silently skipped player.
+- **It must not be the only way in.** A press-and-hold is invisible to
+  TalkBack and hard for anyone with limited dexterity, and the project has
+  been careful about this elsewhere — every drawn glyph in the app already
+  carries its own `contentDescription` because `BasicTextField` taught us the
+  hard way. It needs a real accessibility action, not a gesture only.
+- **Release has more than one meaning.** The finger lifting, the finger
+  sliding off the card, the app going to the background, and a phone locking
+  all have to flip it back. A card that stays face up because the pointer was
+  cancelled is worse than no cover at all.
+- **Where the word sits.** A thumb held on the card covers part of it. The
+  word has to be clear of wherever a hand naturally rests.
+- **The web has its own traps.** `pointerdown` / `pointerup` with
+  `pointercancel` and a blur handler, plus suppressing the long-press callout
+  and text selection that mobile browsers raise over held text — otherwise the
+  gesture summons a copy menu over the secret.
 
 ---
 

@@ -1,0 +1,31 @@
+  Real bugs (3)
+1. MAX_GAMES is only enforced on load, never on commit — GameViewModel.kt:226-229, mirrored in web startRound                                                                                                                   
+  commitGame prepends unconditionally. Deal a 21st board and both memory and storage hold 21; the list shows all of them. Next cold start, repaired() / repairGames sorts by updatedAt, applies take(20) / slice(0, 20), and      
+  silently deletes the oldest board and its scoreboard — the same thing SavedGamesScreen's delete prompt calls irreversible. Fix: cap (or warn) at commit time on both platforms so the visible list matches the stored list.     
+  
+2. v2 schema written to the v1 storage key — web/src/session.ts:111 
+New shape {version, rules, games} goes to impostor.session.v1, which old builds still read and write. One write from a stale tab or a cached index.html (GitHub Pages serves max-age=600) puts an unversioned blob back; the new
+  load() sees no version, treats it as v1, and migrate() collapses every named board into a single migrated-v1. Before this change the worst case was last-writer-wins on one board. Fix: write v2 to impostor.session.v2 and
+  read the v1 key only when v2 is absent.
+  
+  3. No BackHandler on any of the new screens — ImpostorApp.kt:59-69
+  Confirmed: zero back-handling in the whole module. System Back on Settings, Continue, or NewGame finishes the activity and takes the draft board with it; mid-round it bypasses the new Leave prompt entirely. Previously setup
+  was the only root screen, so Back-to-exit was correct there. Suggested: BackHandler(enabled = screen != Menu || round != null) routed to closeSettings / openMenu / askToLeave.
+  
+  
+  Nits (7)
+  
+  - Undo-the-deal leaves a draft in the list (GameViewModel.kt:477-487, web leave-undo) — startRound already called commitGame; abandonRound only rewinds roundNumber to 0 and never removes the board. Contradicts the screen's
+    own "A game is saved once its first round is dealt."
+  - Leave prompt breaks the timers, differently per platform (ImpostorApp.kt:70-73) — the early return drops ClueLapScreen out of composition, so rememberCountdown's state is discarded and "Keep playing" grants a fresh full
+    turn, repeatably. Web keeps the deadline running behind the prompt instead. Two platforms meant to mirror each other now disagree.
+  - Blank game name persists on every keystroke (GameViewModel.kt:234) — setGameName doesn't trim or guard; clearing the field and leaving saves name: "", the delete prompt reads "Forget ?", and the next load renames it to
+    "Saved game".
+  - rulesAreDefault compares categories by order (GameViewModel.kt:550) — categories became a List, and toggleCategory appends on re-enable, so toggling a category off/on leaves "Restore defaults" enabled with nothing to
+    restore. Web avoids this by filtering through allCategoryIds.
+  - A test that asserts nothing (app.test.ts:353-357) — const word = page().match(/Round 1/) ? null : null is always null, and /The word\s*([A-Za-z]+)/ never matches the reveal card (markup is Your word</span><div 
+    class="big">). The prompt's one privacy guarantee has no coverage.
+  - 500 ms ticker redraws the leave prompt (main.ts:711-715) — the interval checks phase but not session.leaving, so innerHTML is replaced twice a second while the prompt is up: focus is lost every half second, and taps
+    spanning a rebuild land on a detached button.
+  - Misplaced JSDoc (main.ts:215-221) — newGame's doc block sits above toMenu's, so toMenu has two and newGame has none.
+  
