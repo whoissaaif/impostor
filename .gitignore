@@ -10,3 +10,8 @@
 local.properties
 /app/build
 .kotlin/
+
+# Release signing: the keystore and its passwords never belong in the repo.
+keystore.properties
+*.jks
+*.keystore
