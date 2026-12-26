@@ -34,6 +34,14 @@ and what lets it transliterate into TypeScript for the web build. Keep it that w
 - `RoundEngine.kt` — all transitions, the win checks, scoring
 - `CustomPacks.kt` — the `WordPack` type, its validation and its id scheme
 
+**`Phase` is the round, and only the round.** Every case is a screen in the
+round's flow, which is what makes `when (phase)` the whole navigation layer and a
+reachable round state without a screen a compile error. Everything that is *not*
+a round — the menu, the saved-games list, the settings sheet, the new-game sheet,
+the category editor — is a `Screen` instead, routed above it in `ImpostorApp`.
+Putting any of those into `Phase` would break the one invariant that makes the
+sealed interface worth having.
+
 `Random` is always a parameter with a default, never a global, so tests can seed it.
 
 **`web/` is the same game, transliterated.** Vanilla TypeScript, no framework:
@@ -43,7 +51,8 @@ names and the same order of checks — `model.ts`, `round.ts`, `engine.ts`,
 `customPacks.ts`. Kotlin's sealed `Phase` becomes a discriminated union, so
 `switch` is still exhaustive and a missing screen is still a compile error.
 
-- `web/src/session.ts` — localStorage, the counterpart of `data/SessionStore.kt`
+- `web/src/session.ts` — localStorage, the counterpart of `data/SessionStore.kt`,
+  including the same repair pass and the same version-1 migration
 - `web/src/screens.ts` — one function per phase, returning HTML
 - `web/src/main.ts` — event delegation on `#app`, the timers, the wiring
 
@@ -57,6 +66,36 @@ truth; `web/src/game/words.generated.ts` is produced from it by
 Kotlin, then re-run the script. Categories the table writes itself are *not*
 generated — they live in storage and are merged with the built-ins at the point
 of the draw.
+
+## What is stored, and what deliberately is not
+
+`SessionSnapshot` (schema 2) holds three things: the table's **house rules**,
+every **saved game**, and the **categories the table wrote**. `GameSettings` is
+derived from the rules plus whichever board is open, never stored beside them, so
+there is one copy of each setting and no chance of two drifting.
+
+- **A game** is a name, a timestamp, a roster, an impostor count, a scoreboard
+  and the words it has played. It is a *draft* until its first round is dealt,
+  which is what keeps empty boards out of the list. The list is capped at 20,
+  oldest dropped — a preferences blob that only grows is its own bug.
+- **The house rules** are laps, the lap timer, the discussion timer, the two
+  difficulty switches and the category selection. They are shared by every board
+  on the device, which is the whole justification for a settings screen.
+- **The round in progress is never written.** The secret word would then be
+  readable afterwards, for ever, by anyone who plays. This is why leaving a round
+  can only keep the *board*, and why the home prompt asks what happens to the
+  deal rather than offering to resume.
+
+Both platforms check the stored `version` **before** choosing which shape to
+decode. Version 1 — one unnamed board with the rules beside it — overlaps version
+2 enough that decoding one as the other succeeds and quietly returns an empty
+list of games, so a table five rounds in would open the app to a blank menu. An
+empty store is its own third case: read as version 1 it migrates into a phantom
+board nobody played.
+
+Stored data is repaired before it is trusted, in `repaired()` and its web twin.
+That matters most for packs: one read straight off disk would be *dealt*, so a
+hint that gives the word away has to be stopped there or not at all.
 
 ## The ruleset — decisions already made, do not re-litigate
 
@@ -80,13 +119,23 @@ These were chosen deliberately. Several are non-obvious and easy to "fix" wrongl
 - **Scoring** is role-weighted — innocents 1, impostors 3 — and goes to the whole
   winning side including players eliminated along the way.
 - **Eliminated players are silent**: no clue, no ballot.
-- **Clues are spoken, never typed.** The app therefore records *no clue history* and
-  can only mark a player spoken / waiting. Do not add a clue log without asking.
+- **Clues are spoken, never typed.** The app therefore records *no clue history*.
+  Do not add a clue log without asking.
+- **A clue lap is timed as a whole, not per speaker**, and the timer is what ends
+  it; there is no per-turn advance. `Phase.Clue` therefore does not know whose
+  turn it is — only the lap, who starts it, and whether it is a tie-break. One
+  "Everyone has spoken" button ends the whole lap early, which is not a per-turn
+  advance. `speakingOrder` is the order the table is *shown*; nothing checks that
+  they keep to it.
 - **Impostors draw hints independently**, so two impostors cannot identify each other
   by comparing hints. Partner names are shown only when the table enabled it.
 - **No self-voting.** `eligibleSuspects` excludes the voter.
 - Role is revealed on elimination. This is what makes the parity meter possible; the
   two are coupled, so hiding roles means dropping the meter too.
+- **No screen ever prints the secret word outside a reveal card or the result.**
+  The device is being passed around. The first draft of the home prompt named the
+  word while explaining that abandoning the round would return it to the pool,
+  which would have handed it to the impostor off the one prompt meant to be safe.
 
 ## Word and hint content
 
@@ -220,13 +269,51 @@ name.
 Two things worth re-checking whenever the release configuration changes, because
 only the release variant can break them:
 
-- **Serialization survives R8.** The stored session is kotlinx-serialization, and
-  it is reached reflectively. The library ships its own keep rules, so no rules
-  of ours are needed, but the generated `$$serializer` classes should be present
-  in the shrunk DEX. If a release build starts with an empty scoreboard where a
-  debug build does not, this is why.
+- **Serialization survives R8.** The stored session *and* the GitHub release the
+  updater parses are both kotlinx-serialization, reached reflectively. The
+  library ships its own keep rules, so no rules of ours are needed, but the
+  generated `$$serializer` classes should be present in the shrunk DEX. If a
+  release build starts with an empty scoreboard, or the update check fails only
+  in release, this is why. To check, after any change to a stored or parsed
+  shape:
+
+  ```bash
+  ./gradlew :app:assembleRelease
+  unzip -o -q app/build/outputs/apk/release/app-release.apk '*.dex' -d /tmp/apk
+  dexdump -f /tmp/apk/classes.dex | grep -oE 'Lio/github/whoissaaif/impostor/data/[A-Za-z$]+;' | sort -u
+  ```
+
+  Every `@Serializable` type in `data/` should appear with a `$$serializer`
+  beside it.
 - **`localeFilters` is set to English only.** Adding a language means adding it
   there too, or the new translations are stripped out of the package.
+
+## Cutting a GitHub release
+
+The in-app updater reads
+`https://api.github.com/repos/whoissaaif/impostor/releases/latest` and compares
+`tag_name` against `BuildConfig.VERSION_NAME`, so a release is only useful to it
+if the tag is a **plain dotted version**, optionally with a leading `v`:
+`v1.0`, `v1.1`, `v1.10.2`. `Version.parse` refuses anything else — `v1.1-beta`
+and `nightly` return null and the app reports itself up to date rather than
+guessing. That is the safe direction, but it does mean a pre-release tag is
+invisible to the updater by design.
+
+The release must carry an **APK**, not only an AAB: only an APK can be handed to
+the package installer, and `Release.apk` returns null for a release without one.
+The UI then says so and points at the GitHub link rather than offering an
+install it cannot do.
+
+```bash
+./gradlew :app:assembleRelease :app:bundleRelease
+git tag -a v1.0 -m "..." && git push origin v1.0
+gh release create v1.0 app/build/outputs/apk/release/app-release.apk --notes-file ...
+```
+
+Bump `versionCode` **and** `versionName` in `app/build.gradle.kts` together.
+Android keys update eligibility to `versionCode`; the updater compares
+`versionName`. Leaving one behind means either an update that will not install
+or one the app cannot see.
 
 ## Checking it on a device
 

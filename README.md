@@ -7,13 +7,23 @@ Everyone is shown the same secret word — except the impostors, who see only a
 single associated hint and have to work out the rest without giving themselves
 away. The table goes round saying one word each, argues, and votes.
 
+- **Play:** https://whoissaaif.github.io/impostor/
+- **Android:** the signed APK is attached to each
+  [release](https://github.com/whoissaaif/impostor/releases); the app can fetch
+  later ones itself from Settings.
+
 ## The rules
 
-- **Setup** — names, 1 to 3 impostors (one per three players), 1 to 3 clue laps,
-  optional hints, optional partner reveal, optional turn and discussion timers.
+- **Setup** — name the game and the table, and pick 1 to 3 impostors (one per
+  three players). Everything else is a house rule, set once in Settings: 1 to 3
+  clue laps, the lap length, hints, partner reveal, the discussion timer and the
+  categories.
 - **Deal** — roles shuffled with Fisher–Yates. Each impostor draws their own hint
   independently, so two impostors cannot identify each other by comparing them.
-- **Clue laps** — one spoken word each, for as many laps as the table set.
+- **Clue laps** — one spoken word each, for as many laps as the table set. A lap
+  is timed as a whole — 3, 5 or 10 minutes — rather than per speaker: the phone
+  goes round on its own and the app only names who begins. The lap ends when the
+  clock does, or earlier if the table says everyone has spoken.
 - **Vote** — a private ballot per living player, passed round on the one phone.
   Nobody may accuse themselves, and no tally is shown until the count.
 - **Elimination mode** — one player out per vote, role revealed at once, then a
@@ -26,6 +36,18 @@ away. The table goes round saying one word each, argues, and votes.
   at the word. Name it and they steal the round back.
 - **Scoring** — innocents 1 for a group win, an impostor 3 for getting away with
   it, awarded to the whole winning side including players eliminated along the way.
+
+## Games
+
+Several boards can be kept at once, each with its own name, players and
+scoreboard — Friday's game and Saturday's game do not share a leaderboard. A
+board is saved once its first round is dealt, and "Continue game" lists them with
+what is on each.
+
+The round in progress is deliberately **never** saved. Writing the secret word to
+storage would leave it readable afterwards, so leaving a round mid-flight keeps
+the board and drops the round — either counting that round as played, or undoing
+the deal and returning the word to the pool.
 
 ## Words
 
@@ -74,10 +96,12 @@ GitHub Actions builds `web/` and publishes it to Pages on every push to `main`.
 ruleset lives there as pure functions over an immutable `RoundState`, which is
 what makes it unit-testable without an emulator.
 
-`Phase` is a sealed interface with one case per screen, and it doubles as the
-navigation state: there is no navigation graph, because `when (phase)` already is
-one, and Kotlin's exhaustiveness check guarantees every reachable game state has
-a screen.
+`Phase` is a sealed interface with one case per screen of a round, and it doubles
+as the navigation state: there is no navigation graph, because `when (phase)`
+already is one, and Kotlin's exhaustiveness check guarantees every reachable game
+state has a screen. Everything that is not part of a round — the menu, the saved
+games, the settings — is a `Screen` routed above it, because putting those into
+`Phase` would break the invariant that makes the check worth having.
 
 `ui/theme/` and `ui/components/` hold the "Arcade" look — flat fills, 2.5dp black
 keylines and hard offset shadows with no blur. A card's shadow carries its state:
@@ -96,6 +120,12 @@ drift apart. Categories a table writes itself are the exception: they are not
 generated, because they are not content we ship. They live in storage and are
 passed into the draw as a parameter, which is what keeps `game/` free of any
 knowledge of where they came from.
+
+The app requests two permissions, both for the in-app updater on the settings
+screen: `INTERNET` and `REQUEST_INSTALL_PACKAGES`. Nothing touches the network
+unless "Check for updates" is pressed — there is no check on launch and nothing
+is sent. The install prompt afterwards is Android's own and cannot be skipped,
+which is the point.
 
 ## Credits
 

@@ -17,21 +17,29 @@ decisions not to re-litigate.
 
 | | |
 |---|---|
-| Android | Kotlin + Jetpack Compose, 3,858 lines |
-| Web | TypeScript, no framework, 2,196 lines |
-| Tests | 110 passing — 55 Android, 55 web |
-| Test code | 1,945 lines |
-| Screens | 12, on both platforms |
+| Android | Kotlin + Jetpack Compose, 5,502 lines |
+| Web | TypeScript, no framework, 2,875 lines |
+| Tests | 143 passing — 71 Android, 72 web |
+| Test code | 2,438 lines |
+| Screens | 15, on both platforms (Android also has Exit) |
 | Content | 150 words, 450 hints, 6 categories, plus any the table writes |
-| Artefacts | APK 3.2 MB (release, R8) · 31.9 MB (debug) · web 43 KB JS, 14 KB gzipped |
+| Artefacts | APK 3.4 MB (release, R8) · web 52 KB JS, 16 KB gzipped |
+| Released | `v1.0`, signed APK attached |
 
 ### Built and verified
 
 - **The full ruleset** — elimination mode, parity as the impostors' win
   condition, one tie forgiven then fatal, a tie-break lap with a randomly named
   starter, a collective final guess, role-weighted scoring.
-- **Android app** — all 11 screens, a persistent scoreboard surviving app death,
-  both optional timers, portrait-locked, custom launcher icon.
+- **Android app** — every screen, boards that survive app death, portrait-locked,
+  custom launcher icon.
+- **A menu, saved games and a settings screen** — several named boards at once,
+  each with its own players and scoreboard; the house rules set once and shared
+  by all of them; a way out of a round from any screen that keeps the board
+  without ever writing the secret word to storage.
+- **An in-app updater** — checks the latest GitHub release and hands its APK to
+  the system installer. The app's only two permissions exist for it, and nothing
+  touches the network unless the button is pressed.
 - **Web app** — the same game and the same Arcade look, deployed to GitHub Pages
   by Actions on every push.
 - **Custom word categories** — a table writes its own category, a word and three
@@ -42,7 +50,8 @@ decisions not to re-litigate.
   3.2 MB; signing reads an untracked `keystore.properties` and falls back to an
   unsigned build when there is none, so a fresh clone can still check that
   minification has not broken anything.
-- **Device testing** — two complete rounds played on real hardware: one where the
+- **Device testing** — the icon in both themed and full-colour form, and two
+  complete rounds played on real hardware: one where the
   caught impostor stole the win by naming the word, and one driven deliberately
   into a six-way deadlock, through a tie-break lap and two wrong eliminations, to
   a parity win. The category editor was driven on device too, confirming that
@@ -53,9 +62,12 @@ decisions not to re-litigate.
 - **`game/` has no Android imports.** The whole ruleset is pure functions over an
   immutable `RoundState`. That is what makes it testable in seconds without an
   emulator, and what let it transliterate into TypeScript almost line for line.
-- **`Phase` is the router.** A sealed interface with one case per screen; `when
-  (phase)` is the entire navigation layer, and exhaustiveness makes a reachable
-  state without a screen a compile error. There is no navigation library.
+- **`Phase` is the router, for the round.** A sealed interface with one case per
+  screen of a round; `when (phase)` is the entire navigation layer, and
+  exhaustiveness makes a reachable state without a screen a compile error. There
+  is no navigation library. Everything that is not part of a round — the menu,
+  the saved games, the settings — is a `Screen` routed above it, because putting
+  those into `Phase` would break the invariant that makes the check worth having.
 - **Word content is generated, not copied.** `WordPacks.kt` is the single source
   of truth and `web/scripts/sync-words.mjs` emits the TypeScript copy. CI fails
   if the two drift.
@@ -66,12 +78,16 @@ decisions not to re-litigate.
 
 ## What is left
 
-### 1. Actually shipping it
+Nothing on the agreed list. All eleven items in `TASK.md` are done, the five
+decisions it was blocked on are recorded there with their reasons, and `v1.0` is
+tagged and published with the signed APK attached.
 
-The release *build* is done; the release is not. There is no keystore yet, so
-nothing has been signed in anger, and there is no Play Store listing and no
-F-Droid entry. The keystore is the part worth care — lose it and the app can
-never be updated under the same identity again.
+What is *not* done is distribution beyond GitHub: there is no Play Store listing
+and no F-Droid entry. The in-app updater covers the gap for anyone who has the
+app, which is why it was worth building first. Note for whoever does the store
+work: the keystore is the part worth care — lose it and the app can never be
+updated under the same identity again, because Play and Android both key update
+eligibility to the signature rather than to the package name.
 
 **Effort:** low to medium, and mostly paperwork rather than code.
 
@@ -95,10 +111,13 @@ reveal and it was never wired up. A short vibration when a card flips, and a
 different one for the impostor card, is most of the theatre for very little code.
 *Low effort, moderate value.*
 
-**Expand the test net on the Android UI.** There are 55 unit tests on the rules
-and the storage repair, and essentially none on the Compose layer — the only instrumented test asserts
-the package name. Screenshot tests over the 11 screens would catch visual
-regressions that the rules tests cannot see. *Medium effort, moderate value.*
+**Expand the test net on the Android UI.** There are 71 unit tests on the rules,
+the storage repair and the version comparison, and essentially none on the
+Compose layer — the only instrumented test asserts the package name. The web
+build is better off here: its jsdom suite clicks through whole rounds, and it is
+what caught the phantom migrated board and the vote screen that was missing its
+home button. Screenshot or Compose tests over the fifteen screens would close the
+gap. *Medium effort, moderate value — and the asymmetry is the argument for it.*
 
 **A second language.** The app is keyed by locale from day one, so this is a data
 task rather than a refactor. Note that word-and-hint sets do not translate — they
@@ -147,6 +166,15 @@ that is already measured and contained.
 
 ## Known issues and papercuts
 
+- **The in-app updater cannot skip Android's install prompt**, and nothing can.
+  "Update in the app" means downloading the APK and handing it to the package
+  installer. It also needs "install unknown apps" granted, and an update only
+  installs over a build signed with the same key — so the first release install
+  over a sideloaded debug build needs an uninstall first.
+- **A pre-release tag is invisible to the updater.** `Version.parse` refuses
+  anything that is not a plain dotted version, so `v1.1-beta` leaves the app
+  reporting itself up to date. Deliberate — guessing risks offering an install of
+  an older build — but worth knowing before tagging one.
 - **A table can write a hint that is merely bad.** The editor catches the hint
   that gives the word away, the multi-word hint and the duplicate. It cannot
   catch the hint that is simply too easy or too obscure, which is the thing that
@@ -177,5 +205,7 @@ that is already measured and contained.
 ## Suggested order
 
 1. **Offline and installable web** — small, and fixes a genuine failure mode.
-2. **Sign and publish** — the content is now worth shipping.
+   Now the clearest remaining gap: the Android app can be installed and updates
+   itself, while the web build still needs a connection every time.
+2. **Sound and haptics on the reveal** — cheap theatre, already designed for.
 3. Everything else, by taste.
