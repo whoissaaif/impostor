@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.whoissaaif.impostor.BuildConfig
+import io.github.whoissaaif.impostor.data.UpdateStatus
 import io.github.whoissaaif.impostor.game.GameSettings
 import io.github.whoissaaif.impostor.game.WordPacks
 import io.github.whoissaaif.impostor.ui.GameViewModel
@@ -24,10 +26,13 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeStepper
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
 import io.github.whoissaaif.impostor.ui.components.ArcadeToggleRow
 import io.github.whoissaaif.impostor.ui.theme.Arcade
+import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
+import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
+import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
 private const val DEFAULT_DISCUSSION_TIMER = 90
 
@@ -159,6 +164,9 @@ fun SettingsScreen(vm: GameViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
 
+        ArcadeSectionLabel("This build")
+        UpdateCard(vm)
+
         Spacer(Modifier.height(Arcade.Gap))
         ArcadeButton(
             text = "Back to the defaults",
@@ -209,5 +217,157 @@ fun HouseRulesCard(vm: GameViewModel, onOpen: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = ArcadeMuted,
         )
+    }
+}
+
+/**
+ * Checking for, and installing, a newer release.
+ *
+ * The only part of the app that touches the network, and it does so only when
+ * this button is pressed. There is no check on launch: the app held no
+ * permissions at all before this feature, and the least it can do in exchange
+ * for INTERNET is never use it unasked.
+ */
+@Composable
+private fun UpdateCard(vm: GameViewModel) {
+    when (val status = vm.updateStatus) {
+        UpdateStatus.Idle -> ArcadeSurface {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Version ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Checks GitHub for a newer release. Nothing is sent, and nothing " +
+                    "is downloaded until you say so.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ArcadeMuted,
+            )
+            Spacer(Modifier.height(Arcade.Gap))
+            ArcadeButton(
+                text = "Check for updates",
+                onClick = vm::checkForUpdate,
+                color = ArcadeInfo,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        UpdateStatus.Checking -> ArcadeSurface(spent = true) {
+            Text("Checking\u2026", style = MaterialTheme.typography.headlineSmall)
+        }
+
+        is UpdateStatus.UpToDate -> ArcadeSurface(color = ArcadeSuccess) {
+            Text("Up to date", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Version ${status.version} is the latest release.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(Arcade.Gap))
+            ArcadeButton(
+                text = "Done",
+                onClick = vm::dismissUpdate,
+                color = ArcadePaper,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        is UpdateStatus.Available -> ArcadeSurface(color = ArcadeAccent) {
+            Text("${status.release.tag} is out", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (status.asset == null) {
+                    "That release has no APK attached, so it cannot be installed from " +
+                        "here. The GitHub link on the menu has it."
+                } else {
+                    "You have ${BuildConfig.VERSION_NAME}. Downloading is about " +
+                        "${status.asset.size / 1_000_000} MB, and Android will ask " +
+                        "before it installs anything."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(Arcade.Gap))
+            if (status.asset != null) {
+                if (vm.canInstallUpdates()) {
+                    ArcadeButton(
+                        text = "Download and install",
+                        onClick = vm::downloadUpdate,
+                        color = ArcadePaper,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    // There is no way round this and no point pretending: the
+                    // permission is granted in system settings or not at all.
+                    Text(
+                        "This phone has not allowed Impostor to install apps yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(Arcade.GapSmall))
+                    ArcadeButton(
+                        text = "Allow installs",
+                        onClick = vm::requestInstallPermission,
+                        color = ArcadePaper,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(Arcade.GapSmall))
+            }
+            ArcadeButton(
+                text = "Not now",
+                onClick = vm::dismissUpdate,
+                color = ArcadePaper,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        is UpdateStatus.Downloading -> ArcadeSurface(color = ArcadeInfo) {
+            Text("Downloading", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (status.percent < 0) "In progress\u2026" else "${status.percent}%",
+                style = MaterialTheme.typography.displaySmall,
+            )
+        }
+
+        UpdateStatus.Handed -> ArcadeSurface(color = ArcadeSuccess) {
+            Text("Over to Android", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "The installer has the file. Its prompt is the system's own and " +
+                    "cannot be skipped \u2014 an app that could replace itself without " +
+                    "asking would be a worse thing than one that cannot.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(Arcade.Gap))
+            ArcadeButton(
+                text = "Done",
+                onClick = vm::dismissUpdate,
+                color = ArcadePaper,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        is UpdateStatus.Failed -> ArcadeSurface(color = ArcadeDanger) {
+            Text("Could not check", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(status.reason, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(Arcade.Gap))
+            ArcadeButton(
+                text = "Try again",
+                onClick = vm::checkForUpdate,
+                color = ArcadePaper,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Arcade.GapSmall))
+            ArcadeButton(
+                text = "Leave it",
+                onClick = vm::dismissUpdate,
+                color = ArcadePaper,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

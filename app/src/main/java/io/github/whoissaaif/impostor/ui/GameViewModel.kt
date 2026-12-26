@@ -6,11 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.whoissaaif.impostor.BuildConfig
 import io.github.whoissaaif.impostor.data.HouseRules
 import io.github.whoissaaif.impostor.data.SavedGame
 import io.github.whoissaaif.impostor.data.SessionSnapshot
 import io.github.whoissaaif.impostor.data.SessionStore
 import io.github.whoissaaif.impostor.data.StoredPack
+import io.github.whoissaaif.impostor.data.UpdateClient
+import io.github.whoissaaif.impostor.data.UpdateStatus
+import io.github.whoissaaif.impostor.data.Version
 import io.github.whoissaaif.impostor.game.CustomPacks
 import io.github.whoissaaif.impostor.game.GameSettings
 import io.github.whoissaaif.impostor.game.Phase
@@ -39,6 +43,8 @@ import kotlinx.coroutines.launch
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = SessionStore(application)
+
+    private val updates = UpdateClient(application)
 
     /**
      * Coalesces a burst of edits — typing a name is one change per keystroke —
@@ -139,6 +145,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
      * whether it can be saved.
      */
     var draft by mutableStateOf<WordPack?>(null)
+        private set
+
+    /**
+     * Where an update check has got to.
+     *
+     * [UpdateStatus.Idle] until somebody presses the button: the app makes no
+     * network request on its own, which is the whole of what it costs to hold
+     * the INTERNET permission honestly.
+     */
+    var updateStatus by mutableStateOf<UpdateStatus>(UpdateStatus.Idle)
         private set
 
     /** What the round just finished awarded, for the result screen's chips. */
@@ -684,6 +700,74 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             game.copy(scores = banked)
         }
         persistNow()
+    }
+
+    // --------------------------------------------------------------- updates
+
+    /**
+     * Asks GitHub for the latest release and compares it with this build.
+     *
+     * Nothing is downloaded here. A check that silently fetched three megabytes
+     * would be a different thing from the one the button offers.
+     */
+    fun checkForUpdate() {
+        if (updateStatus is UpdateStatus.Checking || updateStatus is UpdateStatus.Downloading) return
+        updateStatus = UpdateStatus.Checking
+        viewModelScope.launch {
+            updateStatus = updates.latest().fold(
+                onSuccess = { release ->
+                    if (Version.isNewer(release.tag, BuildConfig.VERSION_NAME)) {
+                        UpdateStatus.Available(release, release.apk)
+                    } else {
+                        UpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
+                    }
+                },
+                onFailure = { UpdateStatus.Failed(it.message ?: "The check did not finish") },
+            )
+        }
+    }
+
+    /**
+     * Downloads the APK and hands it to the system installer.
+     *
+     * The install prompt after this is the OS's own and cannot be skipped, so
+     * [UpdateStatus.Handed] is as far as the app can report. An update also
+     * only installs over this one if both are signed with the same key: a
+     * sideloaded debug build has to be uninstalled first, which is the OS
+     * refusing rather than anything here going wrong.
+     */
+    fun downloadUpdate() {
+        val available = updateStatus as? UpdateStatus.Available ?: return
+        val asset = available.asset ?: return
+        updateStatus = UpdateStatus.Downloading(0)
+        viewModelScope.launch {
+            val file = updates.download(asset) { percent ->
+                updateStatus = UpdateStatus.Downloading(percent)
+            }
+            updateStatus = file.fold(
+                onSuccess = { apk ->
+                    updates.install(apk).fold(
+                        onSuccess = { UpdateStatus.Handed },
+                        onFailure = {
+                            UpdateStatus.Failed(it.message ?: "Nothing on this phone installs packages")
+                        },
+                    )
+                },
+                onFailure = { UpdateStatus.Failed(it.message ?: "The download did not finish") },
+            )
+        }
+    }
+
+    /** Whether this app may hand a package to the installer yet. */
+    fun canInstallUpdates(): Boolean = updates.canInstall()
+
+    /** Opens the settings page that grants it. */
+    fun requestInstallPermission() {
+        updates.requestInstallPermission()
+    }
+
+    fun dismissUpdate() {
+        updateStatus = UpdateStatus.Idle
     }
 
     private companion object {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The one directory the updater shares: downloaded APKs, in the cache.
+
+  Scoped to `updates/` rather than the whole cache so the provider cannot be
+  talked into serving anything else the app has written.
+-->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>
