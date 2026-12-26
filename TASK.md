@@ -1,7 +1,10 @@
 # Task list
 
-Agreed 2026-12-26. Eleven items, in the order they were given. Numbers are kept
-as asked for so they can be referred to; the build order is at the bottom.
+Agreed 2026-12-26. Numbers are kept as asked for so they can be referred to.
+
+**Round one (items 1–11) is finished and released as `v1.0`.** Round two
+(items 12–19) was raised after playing that build and is open; its own table and
+notes are below the first set.
 
 Status: `todo` · `blocked` (needs a decision) · `doing` · `done`
 
@@ -252,7 +255,203 @@ or parsed shapes.
 
 ---
 
-## Build order
+---
+
+# Round two
+
+Raised 2026-12-26, after `v1.0` was on a phone. Four of these were small enough
+to settle on the spot and are already in; the rest are open.
+
+| # | Item | Status |
+|---|---|---|
+| 12 | The menu screen does not look good | `blocked` |
+| 13 | The home glyph is not good enough | `blocked` |
+| 14 | The app has a design language but no art | `blocked` |
+| 15 | Use the real GitHub mark | `done` |
+| 16 | A README and a repo About that people can find | `todo` |
+| 17 | Drop the saved-game caption under "Continue game" | `done` |
+| 18 | The back gesture leaves the app instead of going back | `done` |
+| 19 | Raise the player cap from 10 to 20 | `todo` |
+
+Items 12, 13 and 14 are **one artifact, not three**. They are all asking the
+same question — what this app should look like — and answering them separately
+would mean three rounds of review on choices that have to agree with each other.
+One page, showing several whole home screens, several home glyphs and a set of
+art assets together, so the input can be given on all of them at once.
+
+---
+
+## 12. The menu screen does not look good — `blocked`
+
+Needs a decision. The current menu is four stacked buttons, a title and a
+footer: correct, legible, and dull. It is also the first thing anybody sees.
+
+To put in the artifact: several complete home screens, far enough apart to be a
+real choice rather than three versions of the same idea. Each has to stay inside
+the Arcade language — flat fills, 2.5dp black keylines, hard offset shadows with
+no blur, black text on every coloured fill — because the other fourteen screens
+are built from it and a menu that abandons it would look like a different app.
+
+Worth saying plainly: the thing wrong with the menu is not the layout, it is
+item 14. There is nothing to look at.
+
+## 13. The home glyph is not good enough — `blocked`
+
+The home button on every in-round screen is `⌂`, U+2302 HOUSE. It was chosen
+because it needed no asset, and it shows: it is a typographic character, it
+renders differently on every device, and at 40dp it reads as a small shed.
+
+To put in the same artifact: a few replacements, drawn rather than typed, as
+vector paths that can go straight into a drawable and an SVG the way the GitHub
+mark now does. Candidates worth drawing are a house, a door, an arrow out, and
+a cross — the last two being honest about what the button does, which is leave
+the round rather than go to a home screen.
+
+## 14. The app has a design language but no art — `blocked`
+
+The real one. There is a consistent visual system and nothing inside it: no
+illustration, no texture, no character, nothing on an empty state, nothing on
+the result screen when a side wins. Every screen is type and rectangles.
+
+To put in the same artifact: a set of art assets that could actually be used,
+not a mood board. Each as flat vector in the Arcade palette, so it ships as a
+drawable and an SVG from one source:
+
+- something for the menu, which is mostly empty ground today;
+- a mark for each side — innocents and impostors — for the result screen;
+- something for "no saved games" and the other empty states;
+- a small set of card or table motifs that can sit behind or beside content
+  without competing with it.
+
+## 15. Use the real GitHub mark — `done`
+
+Done. The hand-drawn cat is gone and GitHub's own mark is in, as a vector
+drawable on Android and the identical path inline on the web.
+
+The original argument for drawing one — that the Octocat is someone else's brand
+art and reads as a sticker on a screen-printed card — was overruled, and
+correctly: the point of a mark is to be recognised, and one nobody recognises is
+just decoration. This is a personal project linking to its own repository, which
+is what the real mark is for.
+
+It is used unmodified and square, which is the only way GitHub's logo guidelines
+permit. The Arcade language is carried by the card it sits on, not by meddling
+with the mark.
+
+## 16. A README and a repo About that people can find — `todo`
+
+Somebody searching for an impostor party game should reach this repository. That
+is two separate pieces of work:
+
+- **The About and topics**, which is what GitHub search and the topic pages
+  actually index. One sentence, and topics along the lines of `party-game`,
+  `social-deduction`, `android`, `jetpack-compose`, `kotlin`, `impostor`,
+  `spyfall`.
+- **The README**, which is what decides whether somebody who arrives stays.
+  It currently opens with how the project is built. It should open with what the
+  game is, a screenshot, and the two ways to play — the Pages link needs no
+  install and is the lowest-friction thing on the page.
+
+Note for whoever does it: the word is spelled both ways in the wild. "Impostor"
+is the project's name and the correct spelling; "imposter" is what a good number
+of people will type. Both belong in the prose, which is also why neither should
+be stuffed — a README that reads as written for a search engine puts off the
+person who actually arrived.
+
+Blocked on nothing, but worth doing after item 12, so the screenshot is of the
+menu we mean to keep.
+
+## 17. Drop the saved-game caption under "Continue game" — `done`
+
+Done. "Nothing saved yet." / "One saved game." is gone, and "Continue game" is
+always live rather than disabled when the list is empty.
+
+It was spending two rows of the front door explaining an absence. The answer now
+lives in the one place somebody looking for a saved game will actually go: the
+list says "No saved games" when there are none, and shows them when there are.
+
+## 18. The back gesture leaves the app instead of going back — `done`
+
+Done, and it was a real bug rather than a rough edge: the swipe-back gesture
+backgrounded the app from *every* screen, mid-round included.
+
+The cause is in the architecture rather than a missing line. There is no
+navigation library and no back stack, so there was nothing for the system
+gesture to pop and it fell straight through to the launcher. A back stack is not
+the fix — `Phase` and `Screen` are the navigation state and that is worth
+keeping — so back is now answered declaratively in `ImpostorApp`, from the same
+state the routing reads, which is what stops the gesture and the on-screen
+buttons from drifting apart.
+
+What it does now, in the order the router checks:
+
+| Where | Back |
+|---|---|
+| Category editor | Closes the editor |
+| Menu | Nothing — leaves the app, as the front door should |
+| Saved games, new game | Back to the menu |
+| Settings | Back to wherever it was opened from |
+| Leave prompt | Keep playing |
+| Result screen | Back to the menu, like its own home button |
+| An open reveal card | Back to the grid, **without** marking it seen |
+| Anywhere else in a round | Asks whether to leave |
+
+The open-card case is the one worth arguing about. Back there means "I opened
+the wrong one", so the card stays unread: marking it seen would let a single
+mis-tap cost a player their word for the whole round, with nothing on screen to
+say why.
+
+## 19. Raise the player cap from 10 to 20 — `todo`
+
+The constant itself is two lines — `GameSettings.MAX_PLAYERS` and the
+`MAX_PLAYERS` in `web/src/game/model.ts`, which everything else reads. Changing
+only those two would compile, pass every test, and ship three defects and two
+rules changes nobody decided on.
+
+**It breaks the parity meter.** `ParityPips` is a plain `Row` with no wrapping,
+one pip per living player, and on the clue screen it shares that row with the
+lap counter. Ten pips already fill most of the width; twenty would run off the
+right edge and be silently clipped, which is worse than not drawing it — a meter
+that is cut off still looks like a meter. It needs to wrap, or to become a count
+rather than a row of dots, above some number of players.
+
+**It triples the impostor cap, silently.** `maxImpostors` is `playerCount / 3`,
+so twenty players allows **six**, where the documented and tested range has
+always been one to three. The engine itself is fine with six — Fisher–Yates
+does not care, and the parity check is a comparison — but two things downstream
+are not obviously fine: the "impostors know each other" card would list five
+partners, and nobody has played a game with six impostors to find out whether it
+is still the same game. Decide the cap deliberately rather than inheriting it
+from a division.
+
+**It makes the lap timer wrong.** The three choices are 3, 5 and 10 minutes,
+chosen when ten was the maximum. Twenty players on a five-minute lap is fifteen
+seconds each. Either the choices need a longer option, or the default needs to
+scale with the roster.
+
+**It changes how voting behaves, which is a rules change.** Elimination is by
+plurality, and the tie rule — first tie voided, one tie-break lap, second tie
+goes to the impostors — was designed for a table where most people vote for one
+of two or three suspects. With twenty voters choosing among nineteen names,
+votes scatter: someone can be eliminated on two votes out of twenty, and ties
+stop being an edge case. This is the part that needs thought rather than code.
+
+**It makes a round much longer.** Twenty reveals passed round, then twenty
+private ballots passed round again, per vote cycle. That is a lot of handing one
+phone about, and it is worth asking whether twenty players wants a different
+reveal flow rather than the same one twenty times.
+
+Everything else already scales: storage repair truncates to the constant, the
+card grid and roster scroll, the setup screen's "Add player" and the impostor
+stepper both read the cap, and both engine test suites loop
+`MIN_PLAYERS..MAX_PLAYERS` so they widen on their own.
+
+Also needs updating: `README.md` and `CONTRIBUTING.md` both open with "3–10
+players", and the README's rules section says "1 to 3 impostors".
+
+---
+
+## Build order, round one
 
 How it was actually done, which is the order that was planned.
 

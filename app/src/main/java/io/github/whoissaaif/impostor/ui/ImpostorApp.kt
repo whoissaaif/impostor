@@ -1,5 +1,6 @@
 package io.github.whoissaaif.impostor.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,12 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
  * live on the view model because neither is part of a round. So does the one
  * other piece of screen state, which card is currently face up during a reveal.
  *
+ * Back is answered here too, by [backFrom], for the same reason: with no back
+ * stack there is nothing for the system gesture to pop, so without an answer it
+ * fell straight through to the launcher and backgrounded the app from every
+ * screen. Deriving the answer from the same state the routing reads is what
+ * keeps the gesture and the on-screen buttons from drifting apart.
+ *
  * @param onExit what the menu's "Exit" does. The activity passes `finish()`;
  *   the default does nothing, so a preview or a test can leave it out.
  */
@@ -50,6 +57,12 @@ fun ImpostorApp(vm: GameViewModel = viewModel(), onExit: () -> Unit = {}) {
         Box(Modifier.fillMaxSize().background(ArcadeGround))
         return
     }
+
+    // Registered before any routing, so every state below has an answer.
+    // A null one means "we are at the front door": the handler goes inert and
+    // the system does its usual thing, which is to leave the app.
+    val back = backFrom(vm)
+    BackHandler(enabled = back != null) { back?.invoke() }
 
     val state = vm.round
     if (state == null) {
@@ -94,4 +107,43 @@ fun ImpostorApp(vm: GameViewModel = viewModel(), onExit: () -> Unit = {}) {
         Phase.FinalGuess -> FinalGuessScreen(vm, state)
         is Phase.Over -> ResultScreen(vm, state, phase)
     }
+}
+
+/**
+ * What the back gesture means from wherever the app currently is.
+ *
+ * Null means nothing — the menu is the front door, and backing out of it should
+ * leave the app rather than trap the person in it.
+ *
+ * The order matches the routing in [ImpostorApp] exactly, because the two are
+ * answering the same question: the editor sits above every screen, the leave
+ * prompt above every round, and an open card above the grid it came from.
+ */
+private fun backFrom(vm: GameViewModel): (() -> Unit)? = when {
+    // The editor opens over whichever screen summoned it, so it closes first.
+    vm.draft != null -> vm::closeEditor
+
+    vm.round == null -> when (vm.screen) {
+        // The front door. Let the system have it.
+        Screen.Menu -> null
+        Screen.Continue -> vm::openMenu
+        // Returns wherever it was opened from, which is not always the menu.
+        Screen.Settings -> vm::closeSettings
+        Screen.NewGame -> vm::openMenu
+    }
+
+    // Already being asked whether to leave; back is the way out of the asking,
+    // and the answer that changes nothing is the right one to pick.
+    vm.leaving -> vm::keepPlaying
+
+    // The round is over and its points are banked, so there is nothing to ask
+    // about — the same thing this screen's own home button does.
+    vm.round?.phase is Phase.Over -> vm::openMenu
+
+    // An open card backs out to the grid rather than out of the round.
+    vm.openCardId != null -> vm::closeCard
+
+    // Mid-round. Back is a way out of the round, so it asks first — leaving by
+    // gesture with no warning is how a table loses a deal by accident.
+    else -> vm::askToLeave
 }

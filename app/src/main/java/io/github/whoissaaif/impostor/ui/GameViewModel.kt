@@ -625,6 +625,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (round?.phase is Phase.Reveal) openCardId = playerId
     }
 
+    /**
+     * Closes the open card without marking it seen, for the back gesture.
+     *
+     * Back means "I opened the wrong one", so the card stays unread and can be
+     * opened again. Marking it seen here would let one mis-tap cost a player
+     * their word for the whole round, with nothing on screen to say why.
+     */
+    fun closeCard() {
+        openCardId = null
+    }
+
     /** Closes the open card and marks it seen, which may open the first lap. */
     fun confirmCardSeen() {
         val state = round ?: return
