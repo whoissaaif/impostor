@@ -273,6 +273,8 @@ to settle on the spot and are already in; the rest are open.
 | 18 | The back gesture leaves the app instead of going back | `done` |
 | 19 | Raise the player cap from 10 to 20 | `todo` |
 | 20 | Hold to reveal, so a mis-tap exposes nothing | `todo` |
+| 21 | Haptics | `todo` |
+| 22 | Animations | `todo` |
 
 Items 12, 13 and 14 are **one artifact, not three**. They are all asking the
 same question — what this app should look like — and answering them separately
@@ -494,6 +496,67 @@ Worth deciding before it is built:
   `pointercancel` and a blur handler, plus suppressing the long-press callout
   and text selection that mobile browsers raise over held text — otherwise the
   gesture summons a copy menu over the secret.
+
+## 21. Haptics — `todo`
+
+The app is silent and still. Every confirmation it gives is visual, on a device
+being handed round a table in a noisy room, often not being looked at by the
+person holding it.
+
+Where it is worth something rather than noise:
+
+- **The reveal.** The one moment the game turns on. A different weight for
+  innocent and impostor would be wrong — it would leak the role to anyone
+  within earshot of the buzz — so it must be the *same* tap either way.
+- **The flip in item 20**, if that lands: a tick as the card turns over and
+  again as it drops back, so a thumb knows the cover is down without looking.
+- **The lap clock running out**, which is the one event nobody is watching for.
+- **A ballot cast**, and the elimination reveal.
+
+Two things to get right:
+
+- **Use `LocalHapticFeedback`, not `Vibrator`.** The platform view API needs no
+  permission; `android.permission.VIBRATE` would be a third permission on an
+  app that held none until last week and took two only under protest. It also
+  respects the system's own touch-feedback setting for free, which a raw
+  vibrator call does not.
+- **The web gets nothing, and that is fine.** `navigator.vibrate` is absent on
+  iOS entirely and unreliable elsewhere. Worth stating here so the next person
+  does not read the gap as an oversight: the two builds mirror the *rules*, not
+  the hardware.
+
+## 22. Animations — `todo`
+
+Nothing in the app moves. Screens cut, cards appear, the scoreboard jumps.
+
+The design language already says what the motion should be, which makes this
+less open than it looks. Shadow carries state — present means actionable, gone
+means spent — so the obvious press is **physical**: on touch the surface slides
+down-right by its own shadow offset and the shadow shrinks to nothing, as
+though the card were pressed flat against the page. Releasing lifts it. That is
+one animation, it applies to every button and card in the app, and it comes
+straight out of a rule that is already written down.
+
+Others worth having: the card turning in item 20, a pip leaving the parity
+meter on an elimination, the lap clock in its last ten seconds, and the score
+counting up rather than snapping.
+
+What it must not be: fades and soft easing. The look is screen-printed — flat
+fills, hard edges, no blur — and a cross-fade contradicts it. Think of paper
+being moved, not pixels being dissolved.
+
+Two constraints:
+
+- **Respect reduced motion.** Android's "Remove animations" and the web's
+  `prefers-reduced-motion` both have to turn this off, not shorten it.
+- **The web build cannot animate as it stands, and this is the real work.**
+  The view layer is one `render()` that replaces `innerHTML` wholesale, so
+  every node is destroyed and recreated on each state change and no CSS
+  transition ever gets to run. Animating the web means either keying and
+  reusing nodes instead of rebuilding them, or accepting motion only on things
+  that survive a render — a decision about the architecture, not about CSS.
+  Android has no such problem, so it is worth doing there first and deciding
+  afterwards whether the web follows.
 
 ---
 
