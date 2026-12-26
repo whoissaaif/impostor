@@ -83,13 +83,8 @@ export const REPOSITORY = 'https://github.com/whoissaaif/impostor';
 function gitHubMark(label = 'Impostor on GitHub'): string {
   return `<a class="mark" href="${REPOSITORY}" target="_blank" rel="noopener noreferrer"
     aria-label="${esc(label)}">
-    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-      <path d="M5.6 9.5 7.4 3.4 11.4 7.2Z" fill="var(--ink)" />
-      <path d="M18.4 9.5 16.6 3.4 12.6 7.2Z" fill="var(--ink)" />
-      <path d="M17.2 17.6Q22.4 18.2 20.2 23Q19.4 20 15.6 20.2Z" fill="var(--ink)" />
-      <circle cx="12" cy="13.4" r="6.6" fill="var(--ink)" />
-      <circle cx="9.5" cy="12.4" r="1.45" fill="var(--paper)" />
-      <circle cx="14.5" cy="12.4" r="1.45" fill="var(--paper)" />
+    <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true" focusable="false">
+      <path fill="var(--ink)" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
     </svg>
   </a>`;
 }
@@ -156,17 +151,16 @@ function scoreboard(s: Session, cls = 'success'): string {
  * There is no "Exit": a tab cannot close itself, and a button that silently
  * does nothing is worse than no button. The Android build has one.
  */
-export function menuScreen(s: Session): string {
-  const saved = s.games.length;
-  const caption =
-    saved === 0 ? 'Nothing saved yet.' : saved === 1 ? 'One saved game.' : `${saved} saved games.`;
-
+export function menuScreen(_s: Session): string {
+  // Continue is always live, even with nothing saved. A disabled button with a
+  // caption under it spends two rows of the front door explaining an absence;
+  // the list itself says "no saved games" in the one place somebody looking
+  // for a saved game will actually go.
   return `
     <h1>Impostor</h1>
     <p class="lede">One device. One secret word. Someone here does not have it.</p>
     <button class="wide" ${act('new-game')}>New game</button>
-    <button class="info wide" ${act('continue')} ${saved > 0 ? '' : 'disabled'}>Continue game</button>
-    <p class="lede" style="font-size:.85rem">${esc(caption)}</p>
+    <button class="info wide" ${act('continue')}>Continue game</button>
     <button class="paper wide" ${act('settings')}>Settings</button>
     <div class="row between footer">
       <span class="lede" style="font-size:.85rem">Plays in the browser. Nothing leaves this device.</span>
@@ -237,7 +231,7 @@ export function savedGamesScreen(s: Session, deleting: string | null): string {
     </div>
     ${
       s.games.length === 0
-        ? `<div class="card spent"><div class="card-title">Nothing saved</div>
+        ? `<div class="card spent"><div class="card-title">No saved games</div>
             <p>A game is saved once its first round is dealt.</p></div>`
         : rows
     }

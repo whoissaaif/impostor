@@ -45,7 +45,7 @@ fun SavedGamesScreen(vm: GameViewModel) {
 
         if (vm.games.isEmpty()) {
             ArcadeSurface(spent = true) {
-                Text("Nothing saved", style = MaterialTheme.typography.headlineSmall)
+                Text("No saved games", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "A game is saved once its first round is dealt.",

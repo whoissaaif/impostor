@@ -107,10 +107,18 @@ describe('the menu and the saved games', () => {
   it('is the front door, with nothing saved on a clean store', async () => {
     await reload();
     expect(page()).toContain('Impostor');
-    expect(page()).toContain('Nothing saved yet');
     expect(has('new-game')).toBe(true);
-    expect(has('continue')).toBe(false);
     expect(all('name')).toHaveLength(0);
+  });
+
+  it('offers Continue even with nothing saved, and says so on the list', async () => {
+    // The menu used to disable the button and caption it "Nothing saved yet",
+    // which spent two rows of the front door explaining an absence. The answer
+    // belongs in the one place somebody looking for a saved game will go.
+    await reload();
+    expect(has('continue')).toBe(true);
+    click('continue');
+    expect(page()).toContain('No saved games');
   });
 
   it('links to the repository, with a label and no window-opener hole', async () => {
@@ -129,15 +137,17 @@ describe('the menu and the saved games', () => {
     expect((all('game-name')[0] as HTMLInputElement).value).toBe('Game 1');
 
     click('menu');
-    // Named but never dealt, so there is nothing to continue: a draft board
-    // does not join the list.
-    expect(has('continue')).toBe(false);
+    // Named but never dealt, so the list is still empty: a draft board does
+    // not join it. Checked on the list itself, because Continue is always
+    // live now and no longer doubles as the answer.
+    click('continue');
+    expect(page()).toContain('No saved games');
+    click('menu');
 
     click('new-game');
     playARound();
     click('setup');
     click('menu');
-    expect(page()).toContain('One saved game');
     click('continue');
     expect(page()).toContain('Game 1');
     expect(page()).toContain('1 round');
@@ -156,7 +166,6 @@ describe('the menu and the saved games', () => {
     click('setup');
     click('menu');
 
-    expect(page()).toContain('2 saved games');
     click('continue');
     expect(page()).toContain('Friday');
     expect(page()).toContain('Saturday');
@@ -188,10 +197,11 @@ describe('the menu and the saved games', () => {
 
     click('game-ask-delete');
     click('game-delete');
-    expect(page()).toContain('Nothing saved');
+    expect(page()).toContain('No saved games');
 
     await reload();
-    expect(has('continue')).toBe(false);
+    click('continue');
+    expect(page()).toContain('No saved games');
   });
 
   it('refuses to deal a game with no name', () => {
@@ -234,7 +244,7 @@ describe('the menu and the saved games', () => {
     );
     await reload();
 
-    expect(page()).toContain('One saved game');
+    expect(page()).not.toContain('No saved games');
     click('continue');
     expect(page()).toContain('Saved game');
     expect(page()).toContain('2 rounds');
@@ -337,7 +347,7 @@ describe('leaving a round', () => {
     click('leave-ask');
     click('leave-save');
 
-    expect(page()).toContain('One saved game');
+    expect(page()).not.toContain('No saved games');
     click('continue');
     expect(page()).toContain('Friday');
     expect(page()).toContain('1 round');

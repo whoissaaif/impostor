@@ -59,21 +59,15 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
             onClick = vm::newGame,
             modifier = Modifier.fillMaxWidth(),
         )
+        // Always live, even with nothing saved. A disabled button with a
+        // caption under it spends two rows of the front door explaining an
+        // absence; the list itself can say "no saved games" in the one place
+        // somebody looking for a saved game will actually go.
         ArcadeButton(
             text = "Continue game",
             onClick = vm::openSavedGames,
             color = ArcadeInfo,
-            enabled = vm.hasSavedGame,
             modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = when (val saved = vm.games.size) {
-                0 -> "Nothing saved yet."
-                1 -> "One saved game."
-                else -> "$saved saved games."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = ArcadeMuted,
         )
 
         Spacer(Modifier.height(Arcade.GapSmall))
