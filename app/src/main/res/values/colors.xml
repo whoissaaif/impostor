@@ -1,0 +1,9 @@
+<resources>
+    <!-- Mirrors the Arcade tokens in ui/theme/Color.kt. Only the handful the
+         Android platform needs outside Compose: the window background shown
+         before the first frame, and the launcher icon. -->
+    <color name="arcade_ground">#F4EFE2</color>
+    <color name="arcade_ink">#0B0B0B</color>
+    <color name="arcade_accent">#FFD93D</color>
+    <color name="arcade_paper">#FFFFFF</color>
+</resources>

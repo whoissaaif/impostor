@@ -1,0 +1,12 @@
+# Normalise to LF in the repository; Git still checks out CRLF on Windows where
+# core.autocrlf asks for it.
+* text=auto eol=lf
+
+# gradlew is a shell script: CRLF line endings break it on Linux and CI.
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+
+*.jar  binary
+*.ttf  binary
+*.webp binary
+*.png  binary

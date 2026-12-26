@@ -1,0 +1,55 @@
+package io.github.whoissaaif.impostor.ui
+
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.whoissaaif.impostor.game.Phase
+import io.github.whoissaaif.impostor.ui.screens.CardGridScreen
+import io.github.whoissaaif.impostor.ui.screens.ClueLapScreen
+import io.github.whoissaaif.impostor.ui.screens.DiscussionScreen
+import io.github.whoissaaif.impostor.ui.screens.EliminationScreen
+import io.github.whoissaaif.impostor.ui.screens.FinalGuessScreen
+import io.github.whoissaaif.impostor.ui.screens.ResultScreen
+import io.github.whoissaaif.impostor.ui.screens.RevealCardScreen
+import io.github.whoissaaif.impostor.ui.screens.SetupScreen
+import io.github.whoissaaif.impostor.ui.screens.TieVoidedScreen
+import io.github.whoissaaif.impostor.ui.screens.VoteScreen
+
+/**
+ * The whole app.
+ *
+ * There is no navigation graph and no back stack, because [Phase] already is the
+ * navigation state: the round's own phase decides which screen is up. Kotlin's
+ * exhaustiveness check on the sealed interface then guarantees every reachable
+ * game state has a screen — forgetting one is a compile error rather than a
+ * blank page at the table.
+ *
+ * The one piece of screen state that is not a phase is which card is currently
+ * face up during the reveal, and that lives on the view model for the reasons
+ * given there.
+ */
+@Composable
+fun ImpostorApp(vm: GameViewModel = viewModel()) {
+    val state = vm.round
+    if (state == null) {
+        SetupScreen(vm)
+        return
+    }
+
+    when (val phase = state.phase) {
+        is Phase.Reveal -> {
+            val open = vm.openCardId
+            if (open == null) {
+                CardGridScreen(vm, state, phase)
+            } else {
+                RevealCardScreen(vm, state, open)
+            }
+        }
+        is Phase.Clue -> ClueLapScreen(vm, state, phase)
+        Phase.Discussion -> DiscussionScreen(vm, state)
+        is Phase.Vote -> VoteScreen(vm, state, phase)
+        is Phase.TieVoided -> TieVoidedScreen(vm, state, phase)
+        is Phase.Elimination -> EliminationScreen(vm, state, phase)
+        Phase.FinalGuess -> FinalGuessScreen(vm, state)
+        is Phase.Over -> ResultScreen(vm, state, phase)
+    }
+}

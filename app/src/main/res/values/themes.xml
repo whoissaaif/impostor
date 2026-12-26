@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The window theme behind Compose. Its one real job is the background
+        painted before the first frame: leaving it white would flash against the
+        warm ground on every cold start.
+
+        Light status and navigation bar flags are set here as well as in
+        enableEdgeToEdge, so the very first frame already has dark icons.
+    -->
+    <style name="Theme.Impostor" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/arcade_ground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
