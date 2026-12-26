@@ -173,6 +173,34 @@ fun SetupScreen(vm: GameViewModel) {
             }
         }
 
+        if (vm.customPacks.isNotEmpty()) {
+            ArcadeSectionLabel("Yours")
+            vm.customPacks.forEach { pack ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ArcadeSelectChip(
+                        text = pack.name,
+                        selected = pack.id in settings.categories,
+                        onClick = { vm.toggleCategory(pack.id) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(Arcade.GapSmall))
+                    ArcadeChip("${pack.words.size}", color = ArcadeInfo)
+                    Spacer(Modifier.width(Arcade.GapSmall))
+                    ArcadeSquareButton(
+                        glyph = "\u270e",
+                        onClick = { vm.editPack(pack.id) },
+                        label = "Edit ${pack.name}",
+                    )
+                }
+            }
+        }
+        ArcadeButton(
+            text = "New category",
+            onClick = vm::newPack,
+            color = ArcadeInfo,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         if (problems.isNotEmpty()) {
             ArcadeSurface(color = ArcadeDanger) {
                 Text("Not ready yet", style = MaterialTheme.typography.headlineSmall)

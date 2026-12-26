@@ -223,6 +223,7 @@ fun ArcadeTextField(
     placeholder: String = "",
     imeAction: ImeAction = ImeAction.Next,
     textStyle: androidx.compose.ui.text.TextStyle? = null,
+    label: String? = null,
 ) {
     val shape = MaterialTheme.shapes.small
     val style = (textStyle ?: MaterialTheme.typography.bodyLarge).copy(color = ArcadeInk)
@@ -240,6 +241,9 @@ fun ArcadeTextField(
         // BasicTextField has no placeholder slot, so the hint drawn above is
         // invisible to the accessibility tree: on the device the field came
         // through to TalkBack with no label at all. Naming it here is the fix.
+        //
+        // [label] exists for fields too narrow to carry a useful placeholder —
+        // a hint column reading "1" is fine to look at and useless to hear.
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -249,7 +253,10 @@ fun ArcadeTextField(
             keyboardOptions = KeyboardOptions(imeAction = imeAction),
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { if (placeholder.isNotBlank()) contentDescription = placeholder },
+                .semantics {
+                    val spoken = label ?: placeholder
+                    if (spoken.isNotBlank()) contentDescription = spoken
+                },
         )
     }
 }

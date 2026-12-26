@@ -16,6 +16,13 @@ import {
   type RoundState,
 } from './game/round';
 import { categories } from './game/wordPacks';
+import {
+  HINTS_PER_WORD,
+  MAX_WORDS,
+  MIN_WORDS,
+  validate as validatePack,
+  type WordPack,
+} from './game/customPacks';
 import { maxImpostorsFor, type Session } from './session';
 
 /** Player names are typed by people and then put into HTML. Always escape. */
@@ -66,6 +73,13 @@ function toggle(label: string, caption: string, on: boolean, action: string): st
   </div>`;
 }
 
+/** A selection pill. Selected keeps its shadow, exactly as on Android. */
+function categoryChip(id: string, text: string, selected: boolean, extra = ''): string {
+  return `<button class="chip ${selected ? 'accent' : ''} ${extra}"
+    style="box-shadow:${selected ? '3px 3px 0 var(--ink)' : 'none'};cursor:pointer;text-align:left"
+    role="checkbox" aria-checked="${selected}" ${act('category', id)}>${esc(text)}</button>`;
+}
+
 function scoreboard(s: Session, cls = 'success'): string {
   const ranked = Object.entries(s.scores).sort((a, b) => b[1] - a[1]);
   if (ranked.length === 0) return '';
@@ -98,12 +112,18 @@ export function setupScreen(s: Session): string {
     )
     .join('');
 
-  const chips = categories
+  const chips = categories.map((c) => categoryChip(c, c, set.categories.includes(c))).join('');
+
+  // The table's own categories get a row each rather than a chip in the flow:
+  // they carry a word count and a way into the editor, which a chip cannot.
+  const mine = s.customPacks
     .map(
-      (c) =>
-        `<button class="chip ${set.categories.includes(c) ? 'accent' : ''}"
-          style="box-shadow:${set.categories.includes(c) ? '3px 3px 0 var(--ink)' : 'none'};cursor:pointer"
-          role="checkbox" aria-checked="${set.categories.includes(c)}" ${act('category', c)}>${esc(c)}</button>`,
+      (p) => `<div class="row">
+        ${categoryChip(p.id, p.name, set.categories.includes(p.id), 'grow')}
+        <span class="chip">${p.words.length}</span>
+        <button class="square" ${act('pack-edit', p.id)}
+          aria-label="Edit ${esc(p.name)}">&#9998;</button>
+      </div>`,
     )
     .join('');
 
@@ -167,6 +187,8 @@ export function setupScreen(s: Session): string {
 
     <p class="label">Categories</p>
     <div class="wrap">${chips}</div>
+    ${s.customPacks.length > 0 ? `<p class="label">Yours</p>${mine}` : ''}
+    <button class="info wide" ${act('pack-new')}>New category</button>
 
     ${
       problems.length > 0
@@ -177,6 +199,81 @@ export function setupScreen(s: Session): string {
     <button class="wide" ${act('deal')} ${problems.length > 0 ? 'disabled' : ''}>
       ${s.roundNumber === 0 ? 'Deal the cards' : `Deal round ${s.roundNumber + 1}`}
     </button>`;
+}
+
+// --------------------------------------------------------- category editor
+
+/**
+ * Where a table writes its own category: a name, and a word with three hints
+ * per row.
+ *
+ * The one screen in the app that is not a phase, because it is not part of a
+ * round. The rules it enforces are the ones the shipped packs are tested
+ * against, and they are shown rather than merely applied: a hint that gives the
+ * word away is the easiest way to spoil a round, and the table writing it has no
+ * reason to know that unless told.
+ */
+export function categoryEditorScreen(s: Session, draft: WordPack): string {
+  const problems = validatePack(draft, s.customPacks);
+  const existing = s.customPacks.some((p) => p.id === draft.id);
+  const filled = draft.words.filter((e) => e.word.trim() !== '').length;
+
+  const rows = draft.words
+    .map((entry, i) => {
+      const hints = Array.from({ length: HINTS_PER_WORD }, (_, h) => {
+        const value = entry.hints[h] ?? '';
+        return `<input type="text" class="grow" value="${esc(value)}" ${act('pack-hint', `${i}:${h}`)}
+          placeholder="Hint ${h + 1}" aria-label="Hint ${h + 1} for word ${i + 1}" />`;
+      }).join('');
+      return `<div class="card">
+        <div class="row between">
+          <span class="label">${i + 1}</span>
+          <button class="square" ${act('pack-remove-word', i)}
+            ${draft.words.length <= 1 ? 'disabled' : ''}
+            aria-label="Remove word ${i + 1}">&times;</button>
+        </div>
+        <input type="text" value="${esc(entry.word)}" ${act('pack-word', i)}
+          placeholder="The word" aria-label="Word ${i + 1}" />
+        <div class="row hints">${hints}</div>
+      </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="row between">
+      <h2>${existing ? 'Edit category' : 'New category'}</h2>
+      ${chip(`${filled} words`, filled >= MIN_WORDS ? 'success' : 'danger')}
+    </div>
+    <p class="lede">Your own words and hints, kept in this browser. Three hints
+      each, one word apiece, and none of them may contain the answer.</p>
+
+    <p class="label">Name</p>
+    <div class="card">
+      <input type="text" value="${esc(draft.name)}" ${act('pack-name')}
+        placeholder="Inside jokes" aria-label="Category name" />
+    </div>
+
+    <p class="label">Words &middot; ${filled}</p>
+    ${rows}
+    ${
+      draft.words.length < MAX_WORDS
+        ? `<button class="info wide" ${act('pack-add-word')}>Add word</button>`
+        : ''
+    }
+
+    ${
+      problems.length > 0
+        ? `<div class="card danger" id="pack-problems"><div class="card-title">Not ready yet</div>
+            ${problems.map((p) => `<p>&bull; ${esc(p)}</p>`).join('')}</div>`
+        : ''
+    }
+    <button class="wide" ${act('pack-save')} ${problems.length > 0 ? 'disabled' : ''}>
+      Save category
+    </button>
+    <div class="${existing ? 'grid' : ''}">
+      <button class="info wide" ${act('pack-cancel')}>Cancel</button>
+      ${existing ? `<button class="danger wide" ${act('pack-delete')}>Delete</button>` : ''}
+    </div>`;
 }
 
 // ------------------------------------------------------------------ reveal

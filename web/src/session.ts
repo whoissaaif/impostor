@@ -7,6 +7,7 @@ import {
   type GameSettings,
 } from './game/model';
 import type { RoundState } from './game/round';
+import { allCategoryIds, sanitised, type WordPack } from './game/customPacks';
 import { categories } from './game/wordPacks';
 
 /**
@@ -25,6 +26,16 @@ export interface Session {
   lastAward: Record<number, number>;
   /** Whether the current voter has taken the phone. Resets with each voter. */
   handedOver: boolean;
+  /** The categories this table has written for itself. */
+  customPacks: WordPack[];
+  /**
+   * The category being edited, or null when the editor is closed.
+   *
+   * Not a phase: `Phase` is the round's flow and nothing else. It holds a
+   * half-typed pack rather than a validated one, because every field is blank
+   * the moment it opens.
+   */
+  draft: WordPack | null;
 }
 
 interface Stored {
@@ -32,6 +43,7 @@ interface Stored {
   scores: Record<string, number>;
   usedWords: string[];
   roundNumber: number;
+  customPacks: WordPack[];
 }
 
 const KEY = 'impostor.session.v1';
@@ -50,11 +62,47 @@ export const defaultSettings = (): GameSettings => ({
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
 /**
+ * Repairs stored packs before they are trusted.
+ *
+ * It matters more than the settings repair does: a pack read straight off disk
+ * would be dealt, so a hint that gives the word away has to be stopped here or
+ * not at all. Bad entries are dropped rather than whole categories; see
+ * {@link sanitised}.
+ */
+function repairPacks(raw: unknown): WordPack[] {
+  if (!Array.isArray(raw)) return [];
+  const kept: WordPack[] = [];
+  const seen = new Set<string>();
+  for (const candidate of raw) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const shaped = candidate as Partial<WordPack>;
+    const words = Array.isArray(shaped.words) ? shaped.words : [];
+    const clean = sanitised({
+      id: typeof shaped.id === 'string' ? shaped.id : '',
+      name: typeof shaped.name === 'string' ? shaped.name : '',
+      words: words.map((w) => ({
+        word: typeof w?.word === 'string' ? w.word : '',
+        hints: Array.isArray(w?.hints) ? w.hints.map((h: unknown) => String(h ?? '')) : [],
+        category: '',
+      })),
+    });
+    if (clean && !seen.has(clean.id)) {
+      seen.add(clean.id);
+      kept.push(clean);
+    }
+  }
+  return kept;
+}
+
+/**
  * Repairs stored settings before they are trusted. Stored data outlives the
  * code that wrote it, so a stale or hand-edited entry should cost a setting,
  * not a usable app.
+ *
+ * @param packs the repaired packs, because a category only survives if the pack
+ *   it names did.
  */
-function repair(raw: Partial<GameSettings> | undefined): GameSettings {
+function repair(raw: Partial<GameSettings> | undefined, packs: readonly WordPack[]): GameSettings {
   const base = defaultSettings();
   if (!raw || typeof raw !== 'object') return base;
 
@@ -69,10 +117,11 @@ function repair(raw: Partial<GameSettings> | undefined): GameSettings {
     names.push(names.includes(candidate) ? `Player ${names.length + 2}` : candidate);
   }
 
+  const selectable = new Set(allCategoryIds(packs));
   const known = (Array.isArray(raw.categories) ? raw.categories : [])
     .filter((c): c is string => typeof c === 'string')
     .map((c) => c.toLowerCase())
-    .filter((c) => categories.includes(c));
+    .filter((c) => selectable.has(c));
 
   const cap = Math.max(1, Math.floor(names.length / PLAYERS_PER_IMPOSTOR));
   const timer = (value: unknown, lo: number, hi: number): number | null =>
@@ -100,8 +149,9 @@ export function load(): Session {
   }
   const scores =
     stored.scores && typeof stored.scores === 'object' ? (stored.scores as Record<string, number>) : {};
+  const customPacks = repairPacks(stored.customPacks);
   return {
-    settings: repair(stored.settings),
+    settings: repair(stored.settings, customPacks),
     round: null,
     openCardId: null,
     scores,
@@ -109,6 +159,8 @@ export function load(): Session {
     roundNumber: Number(stored.roundNumber) || 0,
     lastAward: {},
     handedOver: false,
+    customPacks,
+    draft: null,
   };
 }
 
@@ -118,6 +170,7 @@ export function save(session: Session): void {
     scores: session.scores,
     usedWords: session.usedWords,
     roundNumber: session.roundNumber,
+    customPacks: session.customPacks,
   };
   try {
     localStorage.setItem(KEY, JSON.stringify(stored));

@@ -8,11 +8,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.whoissaaif.impostor.data.SessionSnapshot
 import io.github.whoissaaif.impostor.data.SessionStore
+import io.github.whoissaaif.impostor.game.CustomPacks
 import io.github.whoissaaif.impostor.game.GameSettings
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.game.Player
 import io.github.whoissaaif.impostor.game.RoundEngine
 import io.github.whoissaaif.impostor.game.RoundState
+import io.github.whoissaaif.impostor.game.SecretWord
+import io.github.whoissaaif.impostor.game.WordPack
 import io.github.whoissaaif.impostor.game.WordPacks
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
@@ -79,11 +82,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     var roundNumber by mutableStateOf(0)
         private set
 
+    /** The categories this table has written for itself. */
+    var customPacks by mutableStateOf<List<WordPack>>(emptyList())
+        private set
+
+    /**
+     * The category being edited, or null when the editor is closed.
+     *
+     * Not a [Phase]: `Phase` is the round's flow and nothing else, so putting a
+     * settings screen in it would break the one invariant that makes the sealed
+     * interface worth having. The editor sits beside the setup screen instead.
+     *
+     * It holds a half-typed [WordPack] rather than a validated one, because
+     * every field is blank the moment it opens. [draftProblems] is what says
+     * whether it can be saved.
+     */
+    var draft by mutableStateOf<WordPack?>(null)
+        private set
+
     /** What the round just finished awarded, for the result screen's chips. */
     var lastAward by mutableStateOf<Map<Int, Int>>(emptyMap())
         private set
 
-    val problems: List<String> get() = settings.validate()
+    val problems: List<String> get() = buildList {
+        addAll(settings.validate())
+        // A selection can point at a category that no longer holds anything —
+        // a deleted pack, a stored id from an older build. Saying so beats a
+        // deal button that does nothing when pressed.
+        if (settings.categories.isNotEmpty() &&
+            WordPacks.pool(settings.categories, custom = customPacks).isEmpty()
+        ) {
+            add("The chosen categories have no words")
+        }
+    }
+
+    /** What stops the open draft being saved, empty when it is ready. */
+    val draftProblems: List<String>
+        get() = draft?.let { CustomPacks.validate(it, customPacks) }.orEmpty()
+
+    /** Every category id the setup screen can offer, shipped ones first. */
+    val categoryIds: List<String> get() = CustomPacks.allCategoryIds(customPacks)
 
     /** Whose turn it is to cast a private ballot, derived rather than stored. */
     val currentVoter: Player?
@@ -100,6 +138,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             scores = snapshot.scores
             roundNumber = snapshot.roundNumber
             usedWords = snapshot.usedWords.toSet()
+            customPacks = snapshot.packs()
             loaded = true
         }
         viewModelScope.launch { persistOnIdle() }
@@ -121,7 +160,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     /** Writes immediately. Used for scoring, which is too valuable to debounce. */
     private fun persistNow() {
         viewModelScope.launch {
-            store.save(SessionSnapshot.of(settings, scores, roundNumber, usedWords))
+            store.save(
+                SessionSnapshot.of(settings, scores, roundNumber, usedWords, customPacks),
+            )
         }
     }
 
@@ -194,6 +235,106 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ----------------------------------------------- the table's own packs
+
+    /** Opens the editor on a blank category. */
+    fun newPack() {
+        draft = CustomPacks.blankPack()
+    }
+
+    /** Opens the editor on one the table already wrote. */
+    fun editPack(id: String) {
+        draft = customPacks.firstOrNull { it.id == id }
+    }
+
+    fun closeEditor() {
+        draft = null
+    }
+
+    fun setDraftName(name: String) {
+        draft = draft?.copy(name = name)
+    }
+
+    fun setDraftWord(index: Int, word: String) {
+        draft = draft?.mapWord(index) { it.copy(word = word) }
+    }
+
+    fun setDraftHint(index: Int, hintIndex: Int, hint: String) {
+        draft = draft?.mapWord(index) { entry ->
+            val hints = entry.hints.toMutableList()
+            while (hints.size <= hintIndex) hints += ""
+            hints[hintIndex] = hint
+            entry.copy(hints = hints)
+        }
+    }
+
+    fun addDraftWord() {
+        val current = draft ?: return
+        if (current.words.size >= CustomPacks.MAX_WORDS) return
+        draft = current.copy(words = current.words + CustomPacks.blankWord())
+    }
+
+    fun removeDraftWord(index: Int) {
+        val current = draft ?: return
+        if (index !in current.words.indices) return
+        draft = current.copy(words = current.words.filterIndexed { i, _ -> i != index })
+    }
+
+    private fun WordPack.mapWord(index: Int, change: (SecretWord) -> SecretWord): WordPack =
+        if (index !in words.indices) {
+            this
+        } else {
+            copy(words = words.mapIndexed { i, entry -> if (i == index) change(entry) else entry })
+        }
+
+    /**
+     * Saves the open draft and selects it.
+     *
+     * A table that has just written a category wants to play it, so saving one
+     * turns it on. Blank rows are dropped: the editor starts with three and
+     * nobody should have to tidy up after it.
+     */
+    fun saveDraft() {
+        val current = draft ?: return
+        if (draftProblems.isNotEmpty()) return
+        val trimmed = current.copy(
+            name = current.name.trim(),
+            words = current.words
+                .filter { it.word.isNotBlank() }
+                .map { entry -> entry.copy(word = entry.word.trim(), hints = entry.hints.map { it.trim() }) },
+        )
+        val existing = customPacks.any { it.id == trimmed.id }
+        val saved = if (existing) {
+            trimmed.withId(trimmed.id)
+        } else {
+            trimmed.withId(CustomPacks.idFor(trimmed.name, categoryIds.toSet()))
+        }
+        customPacks = if (existing) {
+            customPacks.map { if (it.id == saved.id) saved else it }
+        } else {
+            customPacks + saved
+        }
+        settings = settings.copy(categories = settings.categories + saved.id)
+        draft = null
+        persistNow()
+    }
+
+    /**
+     * Forgets a category, and the selection that named it.
+     *
+     * Dropping the id matters: a selection pointing at a pack that is gone would
+     * leave the draw with nothing to pick from.
+     */
+    fun deletePack(id: String) {
+        customPacks = customPacks.filterNot { it.id == id }
+        val remaining = settings.categories - id
+        settings = settings.copy(
+            categories = remaining.ifEmpty { WordPacks.categories.toSet() },
+        )
+        draft = null
+        persistNow()
+    }
+
     /** Trimming the table can leave more impostors than the new size allows. */
     private fun GameSettings.clampImpostors(): GameSettings =
         copy(impostorCount = impostorCount.coerceIn(1, maxImpostors))
@@ -205,10 +346,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         // Reuse words rather than refuse to deal: a table that has played out a
         // category should not hit a dead end mid-evening.
-        var drawn = WordPacks.draw(settings.categories, usedWords)
+        var drawn = WordPacks.draw(settings.categories, usedWords, custom = customPacks)
         if (drawn == null) {
             usedWords = emptySet()
-            drawn = WordPacks.draw(settings.categories, emptySet())
+            drawn = WordPacks.draw(settings.categories, emptySet(), custom = customPacks)
         }
         val secret = drawn ?: return
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.ui.screens.CardGridScreen
+import io.github.whoissaaif.impostor.ui.screens.CategoryEditorScreen
 import io.github.whoissaaif.impostor.ui.screens.ClueLapScreen
 import io.github.whoissaaif.impostor.ui.screens.DiscussionScreen
 import io.github.whoissaaif.impostor.ui.screens.EliminationScreen
@@ -28,9 +29,9 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
  * game state has a screen — forgetting one is a compile error rather than a
  * blank page at the table.
  *
- * The one piece of screen state that is not a phase is which card is currently
- * face up during the reveal, and that lives on the view model for the reasons
- * given there.
+ * Two pieces of screen state are not phases: which card is currently face up
+ * during the reveal, and whether the category editor is open. Both live on the
+ * view model, because neither is part of a round.
  */
 @Composable
 fun ImpostorApp(vm: GameViewModel = viewModel()) {
@@ -43,7 +44,10 @@ fun ImpostorApp(vm: GameViewModel = viewModel()) {
 
     val state = vm.round
     if (state == null) {
-        SetupScreen(vm)
+        // The category editor is the one screen outside the round, so it is the
+        // one route that is not a Phase. Everything past here is.
+        val draft = vm.draft
+        if (draft == null) SetupScreen(vm) else CategoryEditorScreen(vm, draft)
         return
     }
 

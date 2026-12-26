@@ -21,10 +21,21 @@ import {
   voteComplete,
 } from './game/engine';
 import { alive, type Phase, type RoundState } from './game/round';
-import { categories, draw } from './game/wordPacks';
+import { categories, draw, pool } from './game/wordPacks';
+import {
+  allCategoryIds,
+  blankPack,
+  blankWord,
+  idFor,
+  MAX_WORDS,
+  validate as validatePack,
+  withId,
+  type WordPack,
+} from './game/customPacks';
 import { load, maxImpostorsFor, save, type Session } from './session';
 import {
   cardGridScreen,
+  categoryEditorScreen,
   clueScreen,
   discussionScreen,
   eliminationScreen,
@@ -89,7 +100,9 @@ function render(): void {
 
   let html: string;
   if (round === null) {
-    html = setupScreen(session);
+    // The category editor is the one screen outside the round, so it is the one
+    // route that is not a phase. Everything past here is.
+    html = session.draft === null ? setupScreen(session) : categoryEditorScreen(session, session.draft);
   } else {
     const phase: Phase = round.phase;
     switch (phase.kind) {
@@ -147,11 +160,12 @@ const step = (value: number, by: number, lo: number, hi: number): number =>
 
 function startRound(): void {
   if (validate(session.settings).length > 0) return;
+  if (pool(session.settings.categories, session.customPacks).length === 0) return;
   const used = new Set(session.usedWords);
-  let secret = draw(session.settings.categories, used);
+  let secret = draw(session.settings.categories, used, Math.random, session.customPacks);
   if (secret === null) {
     session.usedWords = [];
-    secret = draw(session.settings.categories, new Set());
+    secret = draw(session.settings.categories, new Set(), Math.random, session.customPacks);
   }
   if (secret === null) return;
 
@@ -184,6 +198,67 @@ function bank(round: RoundState): void {
 function advance(next: RoundState): void {
   session.round = next;
   if (next.phase.kind === 'over') bank(next);
+  render();
+}
+
+/** Rewrites the open draft. Mirrors the Android view model's draft setters. */
+function patchDraft(change: (draft: WordPack) => WordPack, redraw = true): void {
+  if (session.draft === null) return;
+  session.draft = change(session.draft);
+  if (redraw) render();
+}
+
+/**
+ * Saves the open draft and selects it.
+ *
+ * A table that has just written a category wants to play it, so saving one turns
+ * it on. Blank rows are dropped: the editor starts with three and nobody should
+ * have to tidy up after it.
+ */
+function saveDraft(): void {
+  const draft = session.draft;
+  if (draft === null || validatePack(draft, session.customPacks).length > 0) return;
+  const trimmed: WordPack = {
+    ...draft,
+    name: draft.name.trim(),
+    words: draft.words
+      .filter((e) => e.word.trim() !== '')
+      .map((e) => ({ ...e, word: e.word.trim(), hints: e.hints.map((h) => h.trim()) })),
+  };
+  const existing = session.customPacks.some((p) => p.id === trimmed.id);
+  const saved = existing
+    ? withId(trimmed, trimmed.id)
+    : withId(trimmed, idFor(trimmed.name, new Set(allCategoryIds(session.customPacks))));
+
+  session.customPacks = existing
+    ? session.customPacks.map((p) => (p.id === saved.id ? saved : p))
+    : [...session.customPacks, saved];
+  if (!session.settings.categories.includes(saved.id)) {
+    session.settings = {
+      ...session.settings,
+      categories: [...session.settings.categories, saved.id],
+    };
+  }
+  session.draft = null;
+  save(session);
+  render();
+}
+
+/**
+ * Forgets a category, and the selection that named it.
+ *
+ * Dropping the id matters: a selection pointing at a pack that is gone would
+ * leave the draw with nothing to pick from.
+ */
+function deletePack(id: string): void {
+  session.customPacks = session.customPacks.filter((p) => p.id !== id);
+  const remaining = session.settings.categories.filter((c) => c !== id);
+  session.settings = {
+    ...session.settings,
+    categories: remaining.length > 0 ? remaining : [...categories],
+  };
+  session.draft = null;
+  save(session);
   render();
 }
 
@@ -254,8 +329,32 @@ function handle(action: string, arg: string | undefined): void {
       if (!chosen.delete(arg)) chosen.add(arg);
       // Never let the table deselect everything: nothing could be dealt.
       if (chosen.size === 0) return;
-      return patch({ categories: categories.filter((c) => chosen.has(c)) });
+      // Filtered through the full id list rather than the built-ins, so the
+      // table's own categories survive a toggle.
+      return patch({
+        categories: allCategoryIds(session.customPacks).filter((c) => chosen.has(c)),
+      });
     }
+    case 'pack-new':
+      session.draft = blankPack();
+      return render();
+    case 'pack-edit':
+      session.draft = session.customPacks.find((p) => p.id === arg) ?? null;
+      return render();
+    case 'pack-cancel':
+      session.draft = null;
+      return render();
+    case 'pack-add-word':
+      return patchDraft((d) =>
+        d.words.length >= MAX_WORDS ? d : { ...d, words: [...d.words, blankWord()] },
+      );
+    case 'pack-remove-word':
+      return patchDraft((d) => ({ ...d, words: d.words.filter((_, i) => i !== index) }));
+    case 'pack-save':
+      return saveDraft();
+    case 'pack-delete':
+      if (session.draft === null) return;
+      return deletePack(session.draft.id);
     case 'reset-scores':
       session.scores = {};
       session.roundNumber = 0;
@@ -334,21 +433,68 @@ app.addEventListener('keydown', (event) => {
 });
 
 /**
- * Names are edited in place rather than re-rendered: rebuilding the markup on
- * every keystroke would throw away the caret. Only the deal button, whose
- * enabled state depends on the names being valid, is refreshed here.
+ * Text is edited in place rather than re-rendered: rebuilding the markup on
+ * every keystroke would throw away the caret. Only the button whose enabled
+ * state depends on what was typed is refreshed here.
+ *
+ * The cost is that the "not ready yet" list goes stale until the next click. The
+ * alternative is a lost caret on every keystroke, which is worse — and the one
+ * thing that must not go stale, whether the thing can be saved at all, does not.
  */
 app.addEventListener('input', (event) => {
   const field = event.target;
-  if (!(field instanceof HTMLInputElement) || field.dataset['act'] !== 'name') return;
-  const index = Number(field.dataset['arg']);
-  const names = [...session.settings.playerNames];
-  if (index < 0 || index >= names.length) return;
-  names[index] = field.value;
-  session.settings = { ...session.settings, playerNames: names };
-  save(session);
-  const dealButton = app!.querySelector<HTMLButtonElement>('button[data-act="deal"]');
-  if (dealButton) dealButton.disabled = validate(session.settings).length > 0;
+  if (!(field instanceof HTMLInputElement)) return;
+  const action = field.dataset['act'];
+  const arg = field.dataset['arg'];
+
+  if (action === 'name') {
+    const index = Number(arg);
+    const names = [...session.settings.playerNames];
+    if (index < 0 || index >= names.length) return;
+    names[index] = field.value;
+    session.settings = { ...session.settings, playerNames: names };
+    save(session);
+    const dealButton = app!.querySelector<HTMLButtonElement>('button[data-act="deal"]');
+    if (dealButton) dealButton.disabled = validate(session.settings).length > 0;
+    return;
+  }
+
+  if (action === 'pack-name') {
+    patchDraft((d) => ({ ...d, name: field.value }), false);
+  } else if (action === 'pack-word') {
+    const index = Number(arg);
+    patchDraft(
+      (d) => ({
+        ...d,
+        words: d.words.map((e, i) => (i === index ? { ...e, word: field.value } : e)),
+      }),
+      false,
+    );
+  } else if (action === 'pack-hint') {
+    const [rawIndex, rawHint] = (arg ?? '').split(':');
+    const index = Number(rawIndex);
+    const hintIndex = Number(rawHint);
+    patchDraft(
+      (d) => ({
+        ...d,
+        words: d.words.map((e, i) => {
+          if (i !== index) return e;
+          const hints = [...e.hints];
+          while (hints.length <= hintIndex) hints.push('');
+          hints[hintIndex] = field.value;
+          return { ...e, hints };
+        }),
+      }),
+      false,
+    );
+  } else {
+    return;
+  }
+
+  const saveButton = app!.querySelector<HTMLButtonElement>('button[data-act="pack-save"]');
+  if (saveButton && session.draft) {
+    saveButton.disabled = validatePack(session.draft, session.customPacks).length > 0;
+  }
 });
 
 // One ticker for both countdowns; it only redraws while a clock is running.

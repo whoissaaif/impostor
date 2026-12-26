@@ -334,3 +334,8 @@ input[type='text']:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* The category editor. Three hint fields across rather than stacked, because a
+   table typing twenty-five entries should not have to scroll a hundred rows. */
+.hints { gap: 6px; }
+.hints input[type='text'] { font-size: 0.9rem; padding: 10px 8px; }

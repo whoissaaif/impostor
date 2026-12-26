@@ -1,8 +1,46 @@
 package io.github.whoissaaif.impostor.data
 
+import io.github.whoissaaif.impostor.game.CustomPacks
 import io.github.whoissaaif.impostor.game.GameSettings
+import io.github.whoissaaif.impostor.game.SecretWord
+import io.github.whoissaaif.impostor.game.WordPack
 import io.github.whoissaaif.impostor.game.WordPacks
 import kotlinx.serialization.Serializable
+
+/**
+ * One entry of a table-written category, as stored.
+ *
+ * A mirror of [SecretWord] rather than the type itself: `game/` carries no
+ * serialization dependency, and the category is implied by the pack it sits in
+ * so it is not written twice.
+ */
+@Serializable
+data class StoredWord(
+    val word: String = "",
+    val hints: List<String> = emptyList(),
+)
+
+/** A table-written category, as stored. The mirror of [WordPack]. */
+@Serializable
+data class StoredPack(
+    val id: String = "",
+    val name: String = "",
+    val words: List<StoredWord> = emptyList(),
+) {
+    fun toPack(): WordPack = WordPack(
+        id = id,
+        name = name,
+        words = words.map { SecretWord(word = it.word, hints = it.hints, category = id) },
+    )
+
+    companion object {
+        fun of(pack: WordPack) = StoredPack(
+            id = pack.id,
+            name = pack.name,
+            words = pack.words.map { StoredWord(word = it.word, hints = it.hints) },
+        )
+    }
+}
 
 /**
  * What survives the app being closed: the table's settings and their running
@@ -30,6 +68,7 @@ data class SessionSnapshot(
     val scores: Map<String, Int> = emptyMap(),
     val roundNumber: Int = 0,
     val usedWords: List<String> = emptyList(),
+    val customPacks: List<StoredPack> = emptyList(),
 ) {
     /**
      * Repairs a snapshot before it is trusted.
@@ -51,7 +90,15 @@ data class SessionSnapshot(
             names + (names.size until GameSettings.MIN_PLAYERS).map { "Player ${it + 1}" }
                 .filter { it !in names }
         }
-        val known = categories.map { it.lowercase() }.filter { it in WordPacks.categories }
+        // Packs are repaired before the selection is, because a category only
+        // survives if the pack it names did.
+        val packs = customPacks
+            .map { it.toPack() }
+            .mapNotNull { CustomPacks.sanitised(it) }
+            .distinctBy { it.id }
+            .map { StoredPack.of(it) }
+        val selectable = WordPacks.categories.toSet() + packs.map { it.id }
+        val known = categories.map { it.lowercase() }.filter { it in selectable }
         val cap = maxOf(1, padded.size / GameSettings.PLAYERS_PER_IMPOSTOR)
         return copy(
             playerNames = padded,
@@ -61,8 +108,12 @@ data class SessionSnapshot(
             discussionTimerSeconds = discussionTimerSeconds?.coerceIn(30, 300),
             categories = known.ifEmpty { WordPacks.categories },
             scores = scores.filterKeys { it.isNotBlank() },
+            customPacks = packs,
         )
     }
+
+    /** The table's own categories, ready for the draw. */
+    fun packs(): List<WordPack> = customPacks.map { it.toPack() }
 
     fun toSettings(): GameSettings = GameSettings(
         playerNames = playerNames,
@@ -81,6 +132,7 @@ data class SessionSnapshot(
             scores: Map<String, Int>,
             roundNumber: Int,
             usedWords: Set<String>,
+            customPacks: List<WordPack>,
         ) = SessionSnapshot(
             playerNames = settings.playerNames,
             impostorCount = settings.impostorCount,
@@ -93,6 +145,7 @@ data class SessionSnapshot(
             scores = scores,
             roundNumber = roundNumber,
             usedWords = usedWords.toList(),
+            customPacks = customPacks.map { StoredPack.of(it) },
         )
     }
 }

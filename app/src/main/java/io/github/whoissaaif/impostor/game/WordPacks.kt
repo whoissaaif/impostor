@@ -16,6 +16,9 @@ import kotlin.random.Random
  * Keyed by locale from the start even though only English ships, so adding a
  * language stays a data task. Translating is not enough — word and hint sets
  * have to be written natively per language.
+ *
+ * Categories a table writes itself are not here: they live in storage and are
+ * passed in as [WordPack]s, which is what keeps this package free of it.
  */
 object WordPacks {
 
@@ -108,13 +111,30 @@ object WordPacks {
 
     private val byLocale: Map<String, Map<String, List<SecretWord>>> = mapOf("en" to en)
 
-    /** Every word in one category, or empty if the category or locale is unknown. */
-    fun pack(category: String, locale: String = DEFAULT_LOCALE): List<SecretWord> =
-        byLocale[locale]?.get(category.lowercase()).orEmpty()
+    /**
+     * Every word in one category, or empty if the category or locale is unknown.
+     *
+     * [custom] is how a table's own categories reach the draw. It is a parameter
+     * rather than a lookup because this package may not touch storage: that is
+     * what keeps the ruleset testable without a device and transliterable for
+     * the web build.
+     */
+    fun pack(
+        category: String,
+        locale: String = DEFAULT_LOCALE,
+        custom: List<WordPack> = emptyList(),
+    ): List<SecretWord> {
+        val id = category.lowercase()
+        custom.firstOrNull { it.id == id }?.let { return it.words }
+        return byLocale[locale]?.get(id).orEmpty()
+    }
 
     /** Every word across the given categories. */
-    fun pool(categories: Set<String>, locale: String = DEFAULT_LOCALE): List<SecretWord> =
-        categories.flatMap { pack(it, locale) }
+    fun pool(
+        categories: Set<String>,
+        locale: String = DEFAULT_LOCALE,
+        custom: List<WordPack> = emptyList(),
+    ): List<SecretWord> = categories.flatMap { pack(it, locale, custom) }
 
     /**
      * Draws a word the table has not had yet.
@@ -131,14 +151,17 @@ object WordPacks {
         usedWords: Set<String> = emptySet(),
         random: Random = Random,
         locale: String = DEFAULT_LOCALE,
+        custom: List<WordPack> = emptyList(),
     ): SecretWord? {
         val spent = usedWords.map { it.lowercase() }.toSet()
         val open = categories
             .map { it.lowercase() }
-            .filter { category -> pack(category, locale).any { it.word.lowercase() !in spent } }
+            .filter { category ->
+                pack(category, locale, custom).any { it.word.lowercase() !in spent }
+            }
         if (open.isEmpty()) return null
         val category = open.toList()[random.nextInt(open.size)]
-        val remaining = pack(category, locale).filter { it.word.lowercase() !in spent }
+        val remaining = pack(category, locale, custom).filter { it.word.lowercase() !in spent }
         return remaining[random.nextInt(remaining.size)]
     }
 

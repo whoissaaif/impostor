@@ -22,6 +22,33 @@ function click(act: string): void {
   el.click();
 }
 
+/**
+ * Types into a field the way a person does, which is the only way the editor
+ * records anything: its inputs are patched on the input event rather than
+ * re-rendered, so that the caret survives.
+ */
+function type(act: string, value: string, at = 0): void {
+  const field = all(act)[at] as HTMLInputElement | undefined;
+  if (!field) throw new Error(`No "${act}" field at ${at}. Page reads: ${page().slice(0, 300)}`);
+  field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Fills the open editor with a small, valid category. */
+function writeACategory(name = 'Inside jokes'): string[] {
+  const words = [
+    ['Trampoline', 'garden', 'spring', 'flip'],
+    ['Karaoke', 'courage', 'microphone', 'Tuesday'],
+    ['Sunburn', 'regret', 'peeling', 'factor'],
+  ];
+  type('pack-name', name);
+  words.forEach(([word, ...hints], i) => {
+    type('pack-word', word!, i);
+    hints.forEach((hint, h) => type('pack-hint', hint, i * 3 + h));
+  });
+  return words.map((w) => w[0]!);
+}
+
 /** Plays one round from the setup screen to a result, however it unfolds. */
 function playARound(): void {
   click('deal');
@@ -150,6 +177,91 @@ describe('the page', () => {
 
     // And again where the name is rendered as text rather than a field.
     click('deal');
+    expect(app().querySelector('img')).toBeNull();
+    expect(page()).toContain(nasty);
+  });
+
+  it('writes a category, saves it, and turns it on', () => {
+    click('pack-new');
+    expect(page()).toContain('New category');
+    // Nothing to save until the rules are met.
+    expect(live('pack-save')).toHaveLength(0);
+
+    writeACategory();
+    click('pack-save');
+
+    expect(page()).toContain('Inside jokes');
+    const mine = all('category').find((c) => c.dataset['arg'] === 'custom:inside-jokes');
+    expect(mine).toBeDefined();
+    // Saving one selects it: a table that just wrote it wants to play it.
+    expect(mine!.getAttribute('aria-checked')).toBe('true');
+    expect(live('deal')).toHaveLength(1);
+  });
+
+  it('refuses to save a hint that gives the word away', () => {
+    click('pack-new');
+    writeACategory();
+    expect(live('pack-save')).toHaveLength(1);
+
+    // "Sunburn" with the hint "sunburnt" is the mistake the rule exists for.
+    type('pack-hint', 'sunburnt', 6);
+    expect(live('pack-save')).toHaveLength(0);
+
+    type('pack-hint', 'regret', 6);
+    expect(live('pack-save')).toHaveLength(1);
+  });
+
+  it("deals from the table's own category when it is the only one on", () => {
+    click('pack-new');
+    const written = writeACategory();
+    click('pack-save');
+
+    // Re-queried each time: every click re-renders, so a captured node list is
+    // detached after the first one.
+    for (let guard = 0; guard < 20; guard++) {
+      const extra = all('category').find(
+        (c) => c.dataset['arg'] !== 'custom:inside-jokes' && c.getAttribute('aria-checked') === 'true',
+      );
+      if (!extra) break;
+      extra.click();
+    }
+    const left = all('category').filter((c) => c.getAttribute('aria-checked') === 'true');
+    expect(left.map((c) => c.dataset['arg'])).toEqual(['custom:inside-jokes']);
+
+    playARound();
+    const said = page().match(/The word was\s*([A-Za-z]+)/)?.[1] ?? '';
+    expect(written).toContain(said);
+  });
+
+  it('keeps a written category across a reload, and forgets a deleted one', async () => {
+    click('pack-new');
+    writeACategory();
+    click('pack-save');
+
+    document.body.innerHTML = '<main id="app"></main>';
+    vi.resetModules();
+    await import('./main');
+    expect(page()).toContain('Inside jokes');
+
+    click('pack-edit');
+    expect(page()).toContain('Edit category');
+    click('pack-delete');
+    expect(page()).not.toContain('Inside jokes');
+
+    // The selection went with it, so the shipped categories are back on rather
+    // than the deal button pointing at nothing.
+    const on = all('category').filter((c) => c.getAttribute('aria-checked') === 'true');
+    expect(on.length).toBeGreaterThanOrEqual(1);
+    expect(live('deal')).toHaveLength(1);
+  });
+
+  it('escapes a category name that would otherwise inject markup', () => {
+    // Short enough to pass the 24-character cap, so the test reaches escaping.
+    const nasty = '<img src=x>';
+    click('pack-new');
+    writeACategory(nasty);
+    click('pack-save');
+
     expect(app().querySelector('img')).toBeNull();
     expect(page()).toContain(nasty);
   });
