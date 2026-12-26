@@ -39,7 +39,7 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 fun CardGridScreen(vm: GameViewModel, state: RoundState, phase: Phase.Reveal) {
     val remaining = state.players.size - phase.seenPlayerIds.size
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(
                 "Pick a card",
@@ -107,7 +107,7 @@ fun RevealCardScreen(vm: GameViewModel, state: RoundState, playerId: Int) {
     val partners = state.partnersFor(playerId)
     val hint = state.impostorHints[playerId]
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         ArcadeSectionLabel("Keep this to yourself")
         Text(player.name, style = MaterialTheme.typography.displaySmall, color = ArcadeInk)
 

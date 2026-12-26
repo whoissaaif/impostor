@@ -50,7 +50,7 @@ fun FinalGuessScreen(vm: GameViewModel, state: RoundState) {
     var guess by remember { mutableStateOf("") }
     val caught = state.impostors.map { it.name }
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         ArcadeSectionLabel("Caught")
         Text(
             if (caught.size == 1) "One guess" else "One guess between you",
@@ -110,7 +110,7 @@ fun ResultScreen(vm: GameViewModel, state: RoundState, phase: Phase.Over) {
     val banner = if (innocentsWon) ArcadeSuccess else ArcadeDanger
     val ranked = vm.scores.entries.sortedByDescending { it.value }
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::openMenu, homeLabel = "Back to the menu") {
         ArcadeSectionLabel("Round ${vm.roundNumber}")
         Text(
             if (innocentsWon) "Innocents win" else if (many) "Impostors win" else "Impostor wins",

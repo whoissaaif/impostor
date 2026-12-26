@@ -13,6 +13,7 @@ import io.github.whoissaaif.impostor.ui.screens.ClueLapScreen
 import io.github.whoissaaif.impostor.ui.screens.DiscussionScreen
 import io.github.whoissaaif.impostor.ui.screens.EliminationScreen
 import io.github.whoissaaif.impostor.ui.screens.FinalGuessScreen
+import io.github.whoissaaif.impostor.ui.screens.LeaveScreen
 import io.github.whoissaaif.impostor.ui.screens.MenuScreen
 import io.github.whoissaaif.impostor.ui.screens.ResultScreen
 import io.github.whoissaaif.impostor.ui.screens.RevealCardScreen
@@ -66,6 +67,13 @@ fun ImpostorApp(vm: GameViewModel = viewModel(), onExit: () -> Unit = {}) {
                 Screen.NewGame -> vm.current?.let { SetupScreen(vm, it) } ?: MenuScreen(vm, onExit)
             }
         }
+        return
+    }
+
+    // The home prompt replaces the round's screen rather than sitting over it:
+    // a table mid-reveal should be in no doubt that the round is about to end.
+    if (vm.leaving) {
+        LeaveScreen(vm)
         return
     }
 

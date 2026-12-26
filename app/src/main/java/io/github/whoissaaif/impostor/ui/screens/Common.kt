@@ -33,12 +33,18 @@ import kotlinx.coroutines.delay
 /**
  * The frame every screen sits in: the warm ground, inset padding for the edge to
  * edge window, and room for the keyboard.
+ *
+ * @param home when given, a way out of a round from this screen. The frame
+ *   draws it rather than each screen, which is what makes it appear in the same
+ *   place on all eleven of them instead of wherever the header happened to end.
  */
 @Composable
 fun ArcadeScreen(
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
     gap: Dp = Arcade.Gap,
+    home: (() -> Unit)? = null,
+    homeLabel: String = "Leave this round",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -51,8 +57,18 @@ fun ArcadeScreen(
             .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
             .padding(Arcade.ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(gap),
-        content = content,
-    )
+    ) {
+        if (home != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ArcadeSquareButton(
+                    glyph = "\u2302",
+                    onClick = home,
+                    label = homeLabel,
+                )
+            }
+        }
+        content()
+    }
 }
 
 /**

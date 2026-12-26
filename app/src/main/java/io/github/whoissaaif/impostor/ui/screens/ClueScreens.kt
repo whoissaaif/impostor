@@ -44,7 +44,7 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
         key = Triple(phase.lap, phase.turnIndex, phase.tieBreak),
     )
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ArcadeSectionLabel(
                 if (phase.tieBreak) "Tie-break lap" else "Lap ${phase.lap} of ${state.settings.clueLaps}",
@@ -144,7 +144,7 @@ fun DiscussionScreen(vm: GameViewModel, state: RoundState) {
         key = state.votesHeld,
     )
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         ArcadeSectionLabel("All words are in")
         Text("Talk it out", style = MaterialTheme.typography.displaySmall, color = ArcadeInk)
         Text(

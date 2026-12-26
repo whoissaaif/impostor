@@ -50,6 +50,7 @@ import {
   discussionScreen,
   eliminationScreen,
   finalGuessScreen,
+  leaveScreen,
   resultScreen,
   revealCardScreen,
   savedGamesScreen,
@@ -137,6 +138,10 @@ function render(): void {
     } else {
       html = menuScreen(session);
     }
+  } else if (session.leaving) {
+    // The home prompt replaces the round's screen rather than sitting over it:
+    // a table mid-reveal should be in no doubt that the round is about to end.
+    html = leaveScreen(session);
   } else {
     const phase: Phase = round.phase;
     switch (phase.kind) {
@@ -212,6 +217,18 @@ function patchGame(change: (game: SavedGame) => SavedGame, redraw = true): void 
  * The roster is copied from the most recent board, because it is usually the
  * same people and retyping five names would be its own papercut.
  */
+/** Back to the front door, abandoning any round in progress. */
+function toMenu(): void {
+  session.round = null;
+  session.openCardId = null;
+  session.draft = null;
+  session.current = null;
+  session.leaving = false;
+  deletingGameId = null;
+  session.screen = 'menu';
+  render();
+}
+
 function newGame(): void {
   const previous = session.games[0];
   const taken = new Set(session.games.map((g) => g.name.trim().toLowerCase()));
@@ -461,13 +478,7 @@ function handle(action: string, arg: string | undefined): void {
 
     // --- the menu and the saved boards --------------------------------
     case 'menu':
-      session.round = null;
-      session.openCardId = null;
-      session.draft = null;
-      session.current = null;
-      deletingGameId = null;
-      session.screen = 'menu';
-      return render();
+      return toMenu();
     case 'new-game':
       return newGame();
     case 'continue':
@@ -507,6 +518,32 @@ function handle(action: string, arg: string | undefined): void {
       deletingGameId = null;
       save(session);
       return render();
+    case 'leave-ask':
+      if (session.round === null) return;
+      session.leaving = true;
+      return render();
+    case 'leave-keep':
+      session.leaving = false;
+      return render();
+    case 'leave-save':
+      // The board is already saved; only the round is dropped, and the round
+      // just dealt still counts as played.
+      save(session);
+      return toMenu();
+    case 'leave-undo': {
+      // Undoes the deal: the round count goes back and the word returns to the
+      // pool. Points cannot be affected — nothing is banked until a round ends.
+      const word = session.round?.secret.word.toLowerCase();
+      patchGame(
+        (game) => ({
+          ...game,
+          roundNumber: Math.max(0, game.roundNumber - 1),
+          usedWords: game.usedWords.filter((w) => w !== word),
+        }),
+        false,
+      );
+      return toMenu();
+    }
     case 'deal':
       return startRound();
     case 'setup':

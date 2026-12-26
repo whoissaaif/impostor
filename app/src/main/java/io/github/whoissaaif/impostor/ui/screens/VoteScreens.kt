@@ -46,7 +46,7 @@ fun VoteScreen(vm: GameViewModel, state: RoundState, phase: Phase.Vote) {
     var handedOver by remember(voter?.id) { mutableStateOf(false) }
     val castSoFar = phase.ballots.size
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ArcadeSectionLabel("Private vote", modifier = Modifier.weight(1f))
             ArcadeChip("$castSoFar of ${state.alive.size} in", color = ArcadeInfo)
@@ -117,7 +117,7 @@ fun VoteScreen(vm: GameViewModel, state: RoundState, phase: Phase.Vote) {
 fun TieVoidedScreen(vm: GameViewModel, state: RoundState, phase: Phase.TieVoided) {
     val tied = phase.tiedPlayerIds.map { state.player(it).name }
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         ArcadeSectionLabel("Vote ${state.votesHeld}")
         Text("Deadlock", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
 
@@ -168,7 +168,7 @@ fun EliminationScreen(vm: GameViewModel, state: RoundState, phase: Phase.Elimina
     val votes = phase.tally[phase.playerId] ?: 0
     val slack = state.wrongVotesRemaining
 
-    ArcadeScreen {
+    ArcadeScreen(home = vm::askToLeave) {
         ArcadeSectionLabel("Vote ${state.votesHeld} \u00b7 $votes votes")
         Text("Out", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
 

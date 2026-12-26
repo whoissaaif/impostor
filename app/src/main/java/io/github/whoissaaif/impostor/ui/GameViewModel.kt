@@ -92,6 +92,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     /** Which screen asked for the settings, so backing out returns to it. */
     private var settingsCameFrom = Screen.Menu
 
+    /**
+     * Whether the home prompt is up over a round in progress.
+     *
+     * The prompt replaces the screen rather than sitting on top of it: a table
+     * mid-reveal should be in no doubt that the round is about to end, and a
+     * card tucked above a grid of face-down cards would be easy to miss and
+     * easy to dismiss by accident.
+     */
+    var leaving by mutableStateOf(false)
+        private set
+
     /** Null between rounds, which is how the setup screen knows it is up. */
     var round by mutableStateOf<RoundState?>(null)
         private set
@@ -433,6 +444,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         screen = Screen.NewGame
     }
 
+    /** Asks whether to keep the board before leaving a round. */
+    fun askToLeave() {
+        if (round != null) leaving = true
+    }
+
+    /** Dismisses the prompt and goes back to the round. */
+    fun keepPlaying() {
+        leaving = false
+    }
+
     /**
      * Leaves a round in progress, keeping the board.
      *
@@ -476,6 +497,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         openCardId = null
         draft = null
         current = null
+        leaving = false
         screen = Screen.Menu
     }
 

@@ -74,6 +74,8 @@ export interface Session {
   lastAward: Record<number, number>;
   /** Whether the current voter has taken the device. Resets with each voter. */
   handedOver: boolean;
+  /** Whether the home prompt is up over a round in progress. */
+  leaving: boolean;
   /** The categories this table has written for itself. */
   customPacks: WordPack[];
   /**
@@ -343,6 +345,7 @@ export function load(now: number = Date.now()): Session {
     openCardId: null,
     lastAward: {},
     handedOver: false,
+    leaving: false,
     customPacks,
     draft: null,
   };

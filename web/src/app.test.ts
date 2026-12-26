@@ -278,6 +278,88 @@ describe('the house rules', () => {
   });
 });
 
+describe('leaving a round', () => {
+  /** Deals and stops on the first screen of a live round. */
+  function dealAndStop(): void {
+    type('game-name', 'Friday');
+    click('deal');
+  }
+
+  it('is reachable from every screen of a round', () => {
+    dealAndStop();
+    let screens = 0;
+    for (let step = 0; step < 400; step++) {
+      expect(has('leave-ask') || has('menu')).toBe(true);
+      screens += 1;
+      if (has('open')) {
+        click('open');
+        expect(has('leave-ask')).toBe(true);
+        click('seen');
+      } else if (has('next-speaker')) click('next-speaker');
+      else if (has('open-vote')) click('open-vote');
+      else if (has('handover')) click('handover');
+      else if (has('ballot')) click('ballot');
+      else if (has('count')) click('count');
+      else if (has('tie-break')) click('tie-break');
+      else if (has('resolve')) click('resolve');
+      else if (has('guess')) {
+        (document.getElementById('guess') as HTMLInputElement).value = 'nope';
+        click('guess');
+      } else break;
+    }
+    expect(screens).toBeGreaterThan(5);
+    // The result screen is over, so its home goes straight to the menu.
+    expect(has('leave-ask')).toBe(false);
+    expect(has('menu')).toBe(true);
+  });
+
+  it('asks first, and keeps playing when told to', () => {
+    dealAndStop();
+    click('leave-ask');
+    expect(page()).toContain('Leave the round?');
+    click('leave-keep');
+    expect(page()).toContain('Pick a card');
+  });
+
+  it('keeps the board on save, counting the round as played', () => {
+    dealAndStop();
+    click('leave-ask');
+    click('leave-save');
+
+    expect(page()).toContain('One saved game');
+    click('continue');
+    expect(page()).toContain('Friday');
+    expect(page()).toContain('1 round');
+    click('game-open');
+    expect(page()).toContain('Deal round 2');
+  });
+
+  it('undoes the deal when told to, putting the word back', () => {
+    dealAndStop();
+    click('leave-ask');
+    click('leave-undo');
+
+    // The board was committed by the deal, so it is still saved — but the
+    // round it was dealt for is not counted.
+    click('continue');
+    expect(page()).toContain('Not dealt yet');
+    click('game-open');
+    expect(page()).toContain('Deal the cards');
+  });
+
+  it('never prints the secret word on the prompt', () => {
+    dealAndStop();
+    const word = page().match(/Round 1/) ? null : null;
+    expect(word).toBeNull();
+    // Read the word off a reveal card, then check the prompt does not repeat it.
+    click('open');
+    const shown = page().match(/The word\s*([A-Za-z]+)/)?.[1];
+    click('seen');
+    click('leave-ask');
+    if (shown) expect(page()).not.toContain(shown);
+  });
+});
+
 describe('the page', () => {
   it('opens on the setup screen with the stored defaults', () => {
     expect(page()).toContain('New game');

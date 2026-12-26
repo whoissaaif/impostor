@@ -52,6 +52,16 @@ const chip = (text: string, cls = ''): string =>
 const act = (action: string, arg?: string | number): string =>
   `data-act="${action}"${arg === undefined ? '' : ` data-arg="${esc(String(arg))}"`}`;
 
+/**
+ * A way out of a round, on every screen of one.
+ *
+ * Drawn by a helper rather than written into each screen, which is what makes
+ * it appear in the same place on all nine of them instead of wherever the
+ * header happened to end.
+ */
+const homeButton = (label = 'Leave this round', action = 'leave-ask'): string =>
+  `<div class="row"><button class="square" ${act(action)} aria-label="${esc(label)}">&#8962;</button></div>`;
+
 /** The parity meter: one pip per living player, impostors in danger colour. */
 function pips(good: number, bad: number): string {
   const green = '<span class="pip"></span>'.repeat(good);
@@ -377,6 +387,43 @@ export function settingsScreen(s: Session): string {
       category. Your own categories are kept either way.</p>`;
 }
 
+/**
+ * What the home button asks before it drops a round.
+ *
+ * The round in progress is never saved, on either answer: the secret word is
+ * deliberately not written to storage. So what is really being asked is what
+ * happens to the round that was dealt — does it count, or is the deal undone —
+ * and the two answers are named for what they do rather than for "save" and
+ * "discard", which would both be half true.
+ *
+ * The secret word is deliberately not shown here. The device is being passed
+ * around; printing it to settle a prompt would hand it to the impostor.
+ */
+export function leaveScreen(s: Session): string {
+  const name = s.current?.name ?? '';
+  const round = roundNumberOf(s);
+  return `
+    <h2>Leave the round?</h2>
+    <p class="lede">The round in progress is never saved — the secret word is
+      deliberately not written to this browser. The board is.</p>
+
+    <div class="card accent">
+      <div class="card-title">Save and leave</div>
+      <p>Keeps ${esc(name || 'this game')}: its players and its scoreboard.
+        Round ${round} counts as played, and nobody scores for it.</p>
+      <button class="paper wide" ${act('leave-save')}>Save and leave</button>
+    </div>
+
+    <div class="card info">
+      <div class="card-title">Undo the deal</div>
+      <p>Puts the round count back to ${round - 1} and returns the word to the
+        pool, as though it was never dealt. The scoreboard is untouched either way.</p>
+      <button class="paper wide" ${act('leave-undo')}>Undo the deal</button>
+    </div>
+
+    <button class="wide" ${act('leave-keep')}>Keep playing</button>`;
+}
+
 // --------------------------------------------------------- category editor
 
 /**
@@ -466,6 +513,7 @@ export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, 
     })
     .join('');
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <div class="row between"><h2>Pick a card</h2>${chip(`Round ${roundNumberOf(s)}`, 'accent')}</div>
     <p class="lede">${
       left === r.players.length
@@ -508,6 +556,7 @@ export function revealCardScreen(r: RoundState, playerId: number): string {
         }`;
 
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Keep this to yourself</p>
     <h2>${esc(who.name)}</h2>
     ${body}
@@ -529,6 +578,7 @@ export function clueScreen(r: RoundState, phase: Extract<Phase, { kind: 'clue' }
     .join('');
 
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <div class="row between">
       <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${r.settings.clueLaps}`}</span>
       ${pips(aliveInnocents(r), aliveImpostors(r))}
@@ -562,6 +612,7 @@ export function clueScreen(r: RoundState, phase: Extract<Phase, { kind: 'clue' }
 
 export function discussionScreen(r: RoundState, seconds: number | null): string {
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">All words are in</p>
     <h2>Talk it out</h2>
     <p class="lede">Who sounded like they were guessing? Accuse, defend, change your mind.</p>
@@ -587,7 +638,10 @@ export function voteScreen(
   phase: Extract<Phase, { kind: 'vote' }>,
   voter: ReturnType<typeof alive>[number] | null,
 ): string {
-  const head = `<div class="row between"><span class="label">Private vote</span>
+  // The home row is part of the head rather than each branch's own template:
+  // this screen returns from three places and all three need it.
+  const head = `${homeButton()}
+    <div class="row between"><span class="label">Private vote</span>
     ${chip(`${phase.ballots.size} of ${alive(r).length} in`)}</div>`;
 
   if (voter === null) {
@@ -611,7 +665,8 @@ export function voteScreen(
         `<button class="card pick wide" ${act('ballot', p.id)}><span class="card-title">${esc(p.name)}</span></button>`,
     )
     .join('');
-  return `${head}
+  return `
+    ${head}
     <h2>Who is it?</h2>
     <p class="lede">${esc(voter.name)}, pick one. You cannot vote for yourself.</p>
     ${options}`;
@@ -620,6 +675,7 @@ export function voteScreen(
 export function tieScreen(r: RoundState, phase: Extract<Phase, { kind: 'tieVoided' }>): string {
   const names = phase.tiedPlayerIds.map((id) => player(r, id).name).join(' \u00b7 ');
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Vote ${r.votesHeld}</p>
     <h1>Deadlock</h1>
     <div class="card danger" style="padding:22px">
@@ -645,6 +701,7 @@ export function eliminationScreen(r: RoundState, phase: Extract<Phase, { kind: '
       : `${slack === 1 ? 'One' : slack} more wrong vote${slack === 1 ? '' : 's'} and the counts go level \u2014 the impostors take it.`;
 
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Vote ${r.votesHeld} &middot; ${phase.tally.get(phase.playerId) ?? 0} votes</p>
     <h1>Out</h1>
     <div class="card ${phase.wasImpostor ? 'success' : 'danger'}" style="padding:22px">
@@ -666,6 +723,7 @@ export function eliminationScreen(r: RoundState, phase: Extract<Phase, { kind: '
 export function finalGuessScreen(r: RoundState): string {
   const caught = r.players.filter((p) => p.role === 'IMPOSTOR').map((p) => p.name);
   return `
+    ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Caught</p>
     <h2>${caught.length === 1 ? 'One guess' : 'One guess between you'}</h2>
     <div class="card danger">
@@ -703,6 +761,7 @@ export function resultScreen(s: Session, r: RoundState, phase: Extract<Phase, { 
     .join('');
 
   return `
+    ${homeButton('Back to the menu', 'menu')}
     <p class="label">Round ${roundNumberOf(s)}</p>
     <h1>${innocentsWon ? 'Innocents win' : many ? 'Impostors win' : 'Impostor wins'}</h1>
     <div class="card ${innocentsWon ? 'success' : 'danger'}" style="padding:22px">
