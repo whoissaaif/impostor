@@ -59,6 +59,12 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
 
         Spacer(Modifier.height(Arcade.GapSmall))
         ArcadeButton(
+            text = "Settings",
+            onClick = vm::openSettings,
+            color = ArcadePaper,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ArcadeButton(
             text = "Exit",
             onClick = onExit,
             color = ArcadePaper,

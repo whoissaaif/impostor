@@ -33,6 +33,7 @@ import {
 } from './game/customPacks';
 import {
   defaultRoster,
+  defaultRules,
   load,
   maxImpostorsFor,
   MAX_GAME_NAME,
@@ -52,6 +53,7 @@ import {
   resultScreen,
   revealCardScreen,
   savedGamesScreen,
+  settingsScreen,
   setupScreen,
   tieScreen,
   voteScreen,
@@ -67,6 +69,12 @@ const session: Session = load();
  * state, not session state: a reload has no list open to ask from.
  */
 let deletingGameId: string | null = null;
+
+/**
+ * Which screen asked for the settings, so backing out returns to it: a table
+ * changing the laps mid-setup should not lose the names it has just typed.
+ */
+let settingsCameFrom: Session['screen'] = 'menu';
 
 // ------------------------------------------------------------------ timers
 
@@ -122,6 +130,8 @@ function render(): void {
       html = categoryEditorScreen(session, session.draft);
     } else if (session.screen === 'continue') {
       html = savedGamesScreen(session, deletingGameId);
+    } else if (session.screen === 'settings') {
+      html = settingsScreen(session);
     } else if (session.screen === 'setup' && session.current !== null) {
       html = setupScreen(session, session.current);
     } else {
@@ -463,6 +473,18 @@ function handle(action: string, arg: string | undefined): void {
     case 'continue':
       deletingGameId = null;
       session.screen = 'continue';
+      return render();
+    case 'settings':
+      settingsCameFrom = session.screen;
+      session.screen = 'settings';
+      return render();
+    case 'settings-back':
+      session.screen = session.current === null ? 'menu' : settingsCameFrom;
+      settingsCameFrom = 'menu';
+      return render();
+    case 'rules-default':
+      session.rules = defaultRules();
+      save(session);
       return render();
     case 'game-open': {
       const game = session.games.find((g) => g.id === arg);

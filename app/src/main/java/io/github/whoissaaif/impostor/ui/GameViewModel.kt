@@ -89,6 +89,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     var screen by mutableStateOf(Screen.Menu)
         private set
 
+    /** Which screen asked for the settings, so backing out returns to it. */
+    private var settingsCameFrom = Screen.Menu
+
     /** Null between rounds, which is how the setup screen knows it is up. */
     var round by mutableStateOf<RoundState?>(null)
         private set
@@ -500,6 +503,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     /** Opens the list of saved boards. */
     fun openSavedGames() {
         screen = Screen.Continue
+    }
+
+    /**
+     * Opens the house rules.
+     *
+     * Reachable from the menu and from the new-game screen, and it returns to
+     * whichever of the two asked: a table changing the laps mid-setup should
+     * not lose the names it has just typed. [openSettings] therefore remembers
+     * where it came from rather than always going back to the menu.
+     */
+    fun openSettings() {
+        settingsCameFrom = screen
+        screen = Screen.Settings
+    }
+
+    /** Back out of the settings, to whichever screen opened them. */
+    fun closeSettings() {
+        screen = if (current == null) Screen.Menu else settingsCameFrom
+        settingsCameFrom = Screen.Menu
+    }
+
+    /** Whether the house rules are untouched, which is what greys out the reset. */
+    val rulesAreDefault: Boolean get() = rules == HouseRules()
+
+    /**
+     * Puts every house rule back to its default.
+     *
+     * The table's own categories are deliberately kept: they are content, not a
+     * setting, and losing an evening's typing to a reset button would be
+     * unforgivable. Only the selection goes back to the shipped packs.
+     */
+    fun restoreDefaultRules() {
+        rules = HouseRules()
+        persistNow()
     }
 
     /** Picks a saved board back up, roster, scores and all. */

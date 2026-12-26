@@ -67,7 +67,7 @@ export interface Session {
    * Which screen is up when no round is in progress. Not stored: the round is
    * never written to storage, so a reload always lands on the menu.
    */
-  screen: 'menu' | 'setup' | 'continue';
+  screen: 'menu' | 'setup' | 'continue' | 'settings';
   round: RoundState | null;
   /** Which card is face up during the reveal: about the device, not the game. */
   openCardId: number | null;

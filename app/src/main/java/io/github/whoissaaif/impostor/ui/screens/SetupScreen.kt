@@ -35,8 +35,7 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
-private const val DEFAULT_CLUE_TIMER = 15
-private const val DEFAULT_DISCUSSION_TIMER = 90
+const val DEFAULT_CLUE_TIMER = 15
 
 /**
  * Who is playing, under what name.
@@ -120,104 +119,10 @@ fun SetupScreen(vm: GameViewModel, game: SavedGame) {
                 onChange = vm::setImpostorCount,
                 caption = "Up to ${settings.maxImpostors} with ${settings.playerCount} players",
             )
-            Spacer(Modifier.height(Arcade.Gap))
-            ArcadeStepper(
-                label = "Clue laps",
-                value = settings.clueLaps,
-                range = GameSettings.MIN_LAPS..GameSettings.MAX_LAPS,
-                onChange = vm::setClueLaps,
-                caption = "One spoken word each, per lap",
-            )
         }
 
-        ArcadeSectionLabel("Options")
-        ArcadeSurface {
-            ArcadeToggleRow(
-                label = "Give impostors a hint",
-                caption = "One associated word. Off is brutal.",
-                checked = settings.hintsForImpostors,
-                onCheckedChange = vm::setHints,
-            )
-            if (settings.impostorCount > 1) {
-                ArcadeToggleRow(
-                    label = "Impostors know each other",
-                    caption = "They see their partners' names",
-                    checked = settings.impostorsKnowEachOther,
-                    onCheckedChange = vm::setImpostorsKnowEachOther,
-                )
-            }
-            ArcadeToggleRow(
-                label = "Clue turn timer",
-                caption = settings.clueTurnTimerSeconds?.let { "$it seconds to say your word" }
-                    ?: "No limit on a turn",
-                checked = settings.clueTurnTimerSeconds != null,
-                onCheckedChange = { on -> vm.setClueTimer(if (on) DEFAULT_CLUE_TIMER else null) },
-            )
-            settings.clueTurnTimerSeconds?.let { seconds ->
-                ArcadeStepper(
-                    label = "Seconds",
-                    value = seconds,
-                    range = 5..60,
-                    onChange = { vm.setClueTimer(it) },
-                )
-            }
-            ArcadeToggleRow(
-                label = "Discussion timer",
-                caption = settings.discussionTimerSeconds?.let { formatClock(it) + " to argue" }
-                    ?: "Argue as long as you like",
-                checked = settings.discussionTimerSeconds != null,
-                onCheckedChange = { on ->
-                    vm.setDiscussionTimer(if (on) DEFAULT_DISCUSSION_TIMER else null)
-                },
-            )
-            settings.discussionTimerSeconds?.let { seconds ->
-                ArcadeStepper(
-                    label = "Seconds",
-                    value = seconds,
-                    range = 30..300,
-                    onChange = { vm.setDiscussionTimer(it) },
-                )
-            }
-        }
-
-        ArcadeSectionLabel("Categories")
-        FlowOfChips {
-            WordPacks.categories.forEach { category ->
-                ArcadeSelectChip(
-                    text = category,
-                    selected = category in settings.categories,
-                    onClick = { vm.toggleCategory(category) },
-                )
-            }
-        }
-
-        if (vm.customPacks.isNotEmpty()) {
-            ArcadeSectionLabel("Yours")
-            vm.customPacks.forEach { pack ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ArcadeSelectChip(
-                        text = pack.name,
-                        selected = pack.id in settings.categories,
-                        onClick = { vm.toggleCategory(pack.id) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(Arcade.GapSmall))
-                    ArcadeChip("${pack.words.size}", color = ArcadeInfo)
-                    Spacer(Modifier.width(Arcade.GapSmall))
-                    ArcadeSquareButton(
-                        glyph = "\u270e",
-                        onClick = { vm.editPack(pack.id) },
-                        label = "Edit ${pack.name}",
-                    )
-                }
-            }
-        }
-        ArcadeButton(
-            text = "New category",
-            onClick = vm::newPack,
-            color = ArcadeInfo,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        ArcadeSectionLabel("Rules")
+        HouseRulesCard(vm, onOpen = vm::openSettings)
 
         if (problems.isNotEmpty()) {
             ArcadeSurface(color = ArcadeDanger) {
@@ -279,7 +184,7 @@ private fun ScoreboardCard(vm: GameViewModel) {
  * experimental, and this needs nothing beyond "wrap to the next line".
  */
 @Composable
-private fun FlowOfChips(content: @Composable () -> Unit) {
+fun FlowOfChips(content: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(
         content = content,
         modifier = Modifier.fillMaxWidth().wrapContentHeight(),

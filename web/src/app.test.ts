@@ -81,6 +81,11 @@ function playARound(): void {
   throw new Error('The round never finished');
 }
 
+/** Opens the house rules, which live behind the setup screen's rules card. */
+function openSettings(): void {
+  click('settings');
+}
+
 /** Reloads the page the way a returning visitor does: from storage. */
 async function reload(): Promise<void> {
   document.body.innerHTML = '<main id="app"></main>';
@@ -230,6 +235,49 @@ describe('the menu and the saved games', () => {
   });
 });
 
+describe('the house rules', () => {
+  it('live behind the setup screen and come back to it', () => {
+    expect(page()).toContain('House rules');
+    expect(page()).toContain('2 laps');
+    openSettings();
+    expect(page()).toContain('Settings');
+    click('laps-up');
+    click('settings-back');
+    // Back on the setup screen, with the names still typed and the card updated.
+    expect(all('name')).toHaveLength(5);
+    expect(page()).toContain('3 laps');
+  });
+
+  it('put every rule back, keeping the categories the table wrote', () => {
+    openSettings();
+    click('pack-new');
+    writeACategory();
+    click('pack-save');
+    click('laps-up');
+    click('hints');
+    expect(live('rules-default')).toHaveLength(1);
+
+    click('rules-default');
+    expect(live('rules-default')).toHaveLength(0);
+    // The rules are back; the written category is not thrown away with them.
+    expect(page()).toContain('Inside jokes');
+    const mine = all('category').find((c) => c.dataset['arg'] === 'custom:inside-jokes');
+    expect(mine!.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('are shared by every game, unlike the roster', () => {
+    openSettings();
+    click('laps-up');
+    click('settings-back');
+    playARound();
+    click('setup');
+    click('menu');
+
+    click('new-game');
+    expect(page()).toContain('3 laps');
+  });
+});
+
 describe('the page', () => {
   it('opens on the setup screen with the stored defaults', () => {
     expect(page()).toContain('New game');
@@ -279,7 +327,9 @@ describe('the page', () => {
   it('keeps the settings and the scoreboard across a reload', async () => {
     click('add');
     click('impostors-up');
+    openSettings();
     click('laps-down');
+    click('settings-back');
     expect(all('name')).toHaveLength(6);
     playARound();
     const banked = page().match(/Scoreboard/) !== null;
@@ -324,6 +374,7 @@ describe('the page', () => {
   });
 
   it('writes a category, saves it, and turns it on', () => {
+    openSettings();
     click('pack-new');
     expect(page()).toContain('New category');
     // Nothing to save until the rules are met.
@@ -333,14 +384,17 @@ describe('the page', () => {
     click('pack-save');
 
     expect(page()).toContain('Inside jokes');
+    click('settings-back');
+    expect(live('deal')).toHaveLength(1);
+    openSettings();
     const mine = all('category').find((c) => c.dataset['arg'] === 'custom:inside-jokes');
     expect(mine).toBeDefined();
     // Saving one selects it: a table that just wrote it wants to play it.
     expect(mine!.getAttribute('aria-checked')).toBe('true');
-    expect(live('deal')).toHaveLength(1);
   });
 
   it('refuses to save a hint that gives the word away', () => {
+    openSettings();
     click('pack-new');
     writeACategory();
     expect(live('pack-save')).toHaveLength(1);
@@ -354,6 +408,7 @@ describe('the page', () => {
   });
 
   it("deals from the table's own category when it is the only one on", () => {
+    openSettings();
     click('pack-new');
     const written = writeACategory();
     click('pack-save');
@@ -370,18 +425,21 @@ describe('the page', () => {
     const left = all('category').filter((c) => c.getAttribute('aria-checked') === 'true');
     expect(left.map((c) => c.dataset['arg'])).toEqual(['custom:inside-jokes']);
 
+    click('settings-back');
     playARound();
     const said = page().match(/The word was\s*([A-Za-z]+)/)?.[1] ?? '';
     expect(written).toContain(said);
   });
 
   it('keeps a written category across a reload, and forgets a deleted one', async () => {
+    openSettings();
     click('pack-new');
     writeACategory();
     click('pack-save');
 
     await reload();
     click('new-game');
+    openSettings();
     expect(page()).toContain('Inside jokes');
 
     click('pack-edit');
@@ -393,12 +451,14 @@ describe('the page', () => {
     // than the deal button pointing at nothing.
     const on = all('category').filter((c) => c.getAttribute('aria-checked') === 'true');
     expect(on.length).toBeGreaterThanOrEqual(1);
+    click('settings-back');
     expect(live('deal')).toHaveLength(1);
   });
 
   it('escapes a category name that would otherwise inject markup', () => {
     // Short enough to pass the 24-character cap, so the test reaches escaping.
     const nasty = '<img src=x>';
+    openSettings();
     click('pack-new');
     writeACategory(nasty);
     click('pack-save');
@@ -408,6 +468,7 @@ describe('the page', () => {
   });
 
   it('will not let the table turn every category off', () => {
+    openSettings();
     const chips = all('category');
     expect(chips).toHaveLength(6);
     for (const chip of chips) chip.click();

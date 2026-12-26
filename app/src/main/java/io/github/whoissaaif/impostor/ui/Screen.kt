@@ -24,4 +24,7 @@ enum class Screen {
 
     /** The list of saved boards. Reached from "Continue game". */
     Continue,
+
+    /** The table's house rules, which every board shares. */
+    Settings,
 }

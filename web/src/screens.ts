@@ -124,7 +124,8 @@ export function menuScreen(s: Session): string {
     <p class="lede">One device. One secret word. Someone here does not have it.</p>
     <button class="wide" ${act('new-game')}>New game</button>
     <button class="info wide" ${act('continue')} ${saved > 0 ? '' : 'disabled'}>Continue game</button>
-    <p class="lede" style="font-size:.85rem">${esc(caption)}</p>`;
+    <p class="lede" style="font-size:.85rem">${esc(caption)}</p>
+    <button class="paper wide" ${act('settings')}>Settings</button>`;
 }
 
 // ------------------------------------------------------------ saved games
@@ -216,21 +217,6 @@ export function setupScreen(s: Session, game: SavedGame): string {
     )
     .join('');
 
-  const chips = categories.map((c) => categoryChip(c, c, set.categories.includes(c))).join('');
-
-  // The table's own categories get a row each rather than a chip in the flow:
-  // they carry a word count and a way into the editor, which a chip cannot.
-  const mine = s.customPacks
-    .map(
-      (p) => `<div class="row">
-        ${categoryChip(p.id, p.name, set.categories.includes(p.id), 'grow')}
-        <span class="chip">${p.words.length}</span>
-        <button class="square" ${act('pack-edit', p.id)}
-          aria-label="Edit ${esc(p.name)}">&#9998;</button>
-      </div>`,
-    )
-    .join('');
-
   return `
     <div class="row">
       <button class="square" ${act('menu')} aria-label="Back to the menu">&lsaquo;</button>
@@ -257,49 +243,10 @@ export function setupScreen(s: Session, game: SavedGame): string {
     <p class="label">The round</p>
     <div class="card">
       ${stepper('Impostors', `Up to ${cap} with ${set.playerNames.length} players`, set.impostorCount, 'impostors', 1, cap)}
-      ${stepper('Clue laps', 'One spoken word each, per lap', set.clueLaps, 'laps', MIN_LAPS, MAX_LAPS)}
     </div>
 
-    <p class="label">Options</p>
-    <div class="card">
-      ${toggle('Give impostors a hint', 'One associated word. Off is brutal.', set.hintsForImpostors, 'hints')}
-      ${
-        set.impostorCount > 1
-          ? toggle("Impostors know each other", "They see their partners' names", set.impostorsKnowEachOther, 'partners')
-          : ''
-      }
-      ${toggle(
-        'Clue turn timer',
-        set.clueTurnTimerSeconds === null
-          ? 'No limit on a turn'
-          : `${set.clueTurnTimerSeconds} seconds to say your word`,
-        set.clueTurnTimerSeconds !== null,
-        'clue-timer',
-      )}
-      ${
-        set.clueTurnTimerSeconds === null
-          ? ''
-          : stepper('Seconds', 'Per speaker', set.clueTurnTimerSeconds, 'clue-seconds', 5, 60)
-      }
-      ${toggle(
-        'Discussion timer',
-        set.discussionTimerSeconds === null
-          ? 'Argue as long as you like'
-          : `${formatClock(set.discussionTimerSeconds)} to argue`,
-        set.discussionTimerSeconds !== null,
-        'talk-timer',
-      )}
-      ${
-        set.discussionTimerSeconds === null
-          ? ''
-          : stepper('Seconds', 'Per discussion', set.discussionTimerSeconds, 'talk-seconds', 30, 300)
-      }
-    </div>
-
-    <p class="label">Categories</p>
-    <div class="wrap">${chips}</div>
-    ${s.customPacks.length > 0 ? `<p class="label">Yours</p>${mine}` : ''}
-    <button class="info wide" ${act('pack-new')}>New category</button>
+    <p class="label">Rules</p>
+    ${houseRulesCard(s)}
 
     ${
       problems.length > 0
@@ -310,6 +257,124 @@ export function setupScreen(s: Session, game: SavedGame): string {
     <button class="wide" ${act('deal')} ${problems.length > 0 ? 'disabled' : ''}>
       ${game.roundNumber === 0 ? 'Deal the cards' : `Deal round ${game.roundNumber + 1}`}
     </button>`;
+}
+
+// ---------------------------------------------------------------- settings
+
+/** A read-only look at the rules a deal will use, with a way in to change them. */
+function houseRulesCard(s: Session): string {
+  const r = s.rules;
+  const parts = [
+    r.clueLaps === 1 ? '1 lap' : `${r.clueLaps} laps`,
+    r.hintsForImpostors ? 'hints on' : 'no hints',
+    r.categories.length === 1 ? '1 category' : `${r.categories.length} categories`,
+  ];
+  if (r.clueTurnTimerSeconds !== null) parts.push(`${r.clueTurnTimerSeconds}s a turn`);
+  if (r.discussionTimerSeconds !== null) parts.push(`${formatClock(r.discussionTimerSeconds)} to argue`);
+  return `<button class="pick grow" ${act('settings')}>
+    <div class="row between">
+      <span class="card-title">House rules</span>
+      ${chip('Change')}
+    </div>
+    <p class="lede" style="font-size:.85rem">${esc(parts.join(' \u00b7 '))}</p>
+  </button>`;
+}
+
+/**
+ * The table's house rules.
+ *
+ * These used to sit on the setup screen, which meant scrolling past nine
+ * settings to reach the deal button every single game. They are set once to
+ * taste and shared by every board, so they belong here; what stayed behind is
+ * the one thing that really does change each game, which is who turned up.
+ */
+export function settingsScreen(s: Session): string {
+  const r = s.rules;
+  const chips = categories.map((c) => categoryChip(c, c, r.categories.includes(c))).join('');
+  // The table's own categories get a row each rather than a chip in the flow:
+  // they carry a word count and a way into the editor, which a chip cannot.
+  const mine = s.customPacks
+    .map(
+      (p) => `<div class="row">
+        ${categoryChip(p.id, p.name, r.categories.includes(p.id), 'grow')}
+        <span class="chip">${p.words.length}</span>
+        <button class="square" ${act('pack-edit', p.id)}
+          aria-label="Edit ${esc(p.name)}">&#9998;</button>
+      </div>`,
+    )
+    .join('');
+  const isDefault =
+    r.clueLaps === 2 &&
+    r.hintsForImpostors &&
+    !r.impostorsKnowEachOther &&
+    r.clueTurnTimerSeconds === null &&
+    r.discussionTimerSeconds === null &&
+    r.categories.length === categories.length &&
+    categories.every((c) => r.categories.includes(c));
+
+  return `
+    <div class="row">
+      <button class="square" ${act('settings-back')} aria-label="Back">&lsaquo;</button>
+      <h2 class="grow">Settings</h2>
+    </div>
+    <p class="lede">House rules. They apply to every game in this browser.</p>
+
+    <p class="label">The round</p>
+    <div class="card">
+      ${stepper('Clue laps', 'One spoken word each, per lap', r.clueLaps, 'laps', MIN_LAPS, MAX_LAPS)}
+    </div>
+
+    <p class="label">Timers</p>
+    <div class="card">
+      ${toggle(
+        'Clue turn timer',
+        r.clueTurnTimerSeconds === null
+          ? 'No limit on a turn'
+          : `${r.clueTurnTimerSeconds} seconds to say your word`,
+        r.clueTurnTimerSeconds !== null,
+        'clue-timer',
+      )}
+      ${
+        r.clueTurnTimerSeconds === null
+          ? ''
+          : stepper('Seconds', 'Per speaker', r.clueTurnTimerSeconds, 'clue-seconds', 5, 60)
+      }
+      ${toggle(
+        'Discussion timer',
+        r.discussionTimerSeconds === null
+          ? 'Argue as long as you like'
+          : `${formatClock(r.discussionTimerSeconds)} to argue`,
+        r.discussionTimerSeconds !== null,
+        'talk-timer',
+      )}
+      ${
+        r.discussionTimerSeconds === null
+          ? ''
+          : stepper('Seconds', 'Per discussion', r.discussionTimerSeconds, 'talk-seconds', 30, 300)
+      }
+    </div>
+
+    <p class="label">Difficulty</p>
+    <div class="card">
+      ${toggle('Give impostors a hint', 'One associated word. Off is brutal.', r.hintsForImpostors, 'hints')}
+      ${toggle(
+        'Impostors know each other',
+        "They see their partners' names, when there is more than one",
+        r.impostorsKnowEachOther,
+        'partners',
+      )}
+    </div>
+
+    <p class="label">Categories</p>
+    <div class="wrap">${chips}</div>
+    ${s.customPacks.length > 0 ? `<p class="label">Yours</p>${mine}` : ''}
+    <button class="info wide" ${act('pack-new')}>New category</button>
+
+    <button class="paper wide" ${act('rules-default')} ${isDefault ? 'disabled' : ''}>
+      Back to the defaults
+    </button>
+    <p class="lede" style="font-size:.85rem">Two laps, no timers, hints on, every shipped
+      category. Your own categories are kept either way.</p>`;
 }
 
 // --------------------------------------------------------- category editor
