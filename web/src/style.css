@@ -1,0 +1,336 @@
+/*
+ * "Arcade" for the web: the same tokens as ui/theme/Color.kt on the Android
+ * side. Flat fills, 2.5px black keylines, hard offset shadows with no blur.
+ */
+
+@font-face {
+  font-family: 'Archivo Black';
+  src: url('./fonts/archivo_black.ttf') format('truetype');
+  font-weight: 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('./fonts/dm_sans.ttf') format('truetype-variations');
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
+:root {
+  --ground: #f4efe2;
+  --ink: #0b0b0b;
+  --paper: #ffffff;
+  --muted: #5b544a;
+  --spent: #e6e0d2;
+  --spent-ink: #6f6959;
+  --accent: #ffd93d;
+  --danger: #ff5376;
+  --info: #7dd3fc;
+  --success: #3ccb7f;
+
+  --keyline: 2.5px;
+  --shadow: 4px;
+  --radius: 10px;
+
+  --display: 'Archivo Black', system-ui, sans-serif;
+  --body: 'DM Sans', system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+#app {
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 20px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  font-weight: 900;
+  margin: 0;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+h1 {
+  font-size: 2.6rem;
+}
+
+h2 {
+  font-size: 1.7rem;
+}
+
+p {
+  margin: 0;
+}
+
+.lede {
+  color: var(--muted);
+}
+
+.label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The one surface everything is built from. The shadow carries state:
+   present means actionable, absent means done or spent. */
+.card {
+  background: var(--paper);
+  border: var(--keyline) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow) var(--shadow) 0 var(--ink);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card.accent { background: var(--accent); }
+.card.danger { background: var(--danger); }
+.card.info { background: var(--info); }
+.card.success { background: var(--success); }
+
+.card.spent {
+  background: var(--spent);
+  color: var(--spent-ink);
+  box-shadow: none;
+}
+
+.card .label { color: inherit; opacity: 0.75; }
+
+.card-title {
+  font-family: var(--display);
+  font-size: 1.15rem;
+}
+
+.big {
+  font-family: var(--display);
+  font-size: 2.1rem;
+  text-align: center;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+/* Buttons squash into the page on press: the movement is the feedback, so
+   there is no hover-colour or ripple to maintain. */
+button {
+  font-family: var(--display);
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--accent);
+  border: var(--keyline) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow) var(--shadow) 0 var(--ink);
+  padding: 14px 20px;
+  min-height: 48px;
+  cursor: pointer;
+  transition: transform 80ms, box-shadow 80ms;
+}
+
+button:active:not(:disabled) {
+  transform: translate(var(--shadow), var(--shadow));
+  box-shadow: none;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+button:disabled {
+  background: var(--spent);
+  color: var(--spent-ink);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+button.info { background: var(--info); }
+button.danger { background: var(--danger); }
+button.wide { width: 100%; }
+
+button.square {
+  min-height: 40px;
+  width: 40px;
+  padding: 0;
+  font-size: 1.2rem;
+  background: var(--paper);
+  box-shadow: none;
+}
+
+/* A tappable surface that is a card, not a button: player cards, candidates. */
+.pick {
+  font: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+  text-align: left;
+  background: var(--paper);
+  padding: 16px;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--info);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+
+.chip.accent { background: var(--accent); }
+.chip.danger { background: var(--danger); }
+.chip.success { background: var(--success); }
+.chip.spent { background: var(--spent); color: var(--spent-ink); }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.row.between { justify-content: space-between; }
+.grow { flex: 1; min-width: 0; }
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+input[type='text'] {
+  font-family: var(--body);
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: var(--keyline) solid var(--ink);
+  border-radius: 8px;
+  padding: 11px 13px;
+  width: 100%;
+  min-width: 0;
+}
+
+input[type='text']:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The parity meter. It only works because a role is revealed on elimination. */
+.pips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pip {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: var(--success);
+}
+
+.pip.bad { background: var(--danger); }
+
+.vs {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 3px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+
+/* A keylined switch; the platform checkbox reads as a different design
+   language next to these flat surfaces. */
+.switch {
+  flex: none;
+  width: 54px;
+  height: 31px;
+  border: var(--keyline) solid var(--ink);
+  border-radius: 6px;
+  background: var(--spent);
+  padding: 3px;
+  cursor: pointer;
+  position: relative;
+}
+
+.switch[aria-checked='true'] { background: var(--accent); }
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 21px;
+  height: 21px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  transition: transform 110ms;
+}
+
+.switch[aria-checked='true']::after { transform: translateX(23px); }
+
+.scores div {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.scores .pts { font-family: var(--display); }
+.place { width: 26px; font-weight: 700; }
+
+.list > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

@@ -1,7 +1,7 @@
 # Impostor
 
-A pass-the-phone social deduction party game for Android. One device, 3–10
-players, clues spoken aloud.
+A pass-the-phone social deduction party game for Android, with a web build that
+runs the same game in a browser. One device, 3–10 players, clues spoken aloud.
 
 Everyone is shown the same secret word — except the impostors, who see only a
 single associated hint and have to work out the rest without giving themselves
@@ -29,6 +29,8 @@ away. The table goes round saying one word each, argues, and votes.
 
 ## Building
 
+### Android
+
 ```bash
 ./gradlew :app:testDebugUnitTest   # the rules engine, no emulator needed
 ./gradlew :app:assembleDebug
@@ -37,6 +39,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Requires JDK 17 and an Android SDK with API 37. Minimum supported device is
 Android 11 (API 30).
+
+### Web
+
+```bash
+cd web
+npm install
+npm test        # engine and DOM tests, no browser needed
+npm run dev
+```
+
+GitHub Actions builds `web/` and publishes it to Pages on every push to `main`.
 
 ## How it is put together
 
@@ -53,10 +66,22 @@ a screen.
 keylines and hard offset shadows with no blur. A card's shadow carries its state:
 present means actionable, absent means spent.
 
+`web/` is the same game in TypeScript, with no framework: the app is a state
+machine, so one `render(state)` is the whole view layer. Its `game/` directory
+mirrors the Kotlin one file for file, and the sealed `Phase` becomes a
+discriminated union so `switch` stays exhaustive there too. Both test suites
+assert the same rules, which is the only thing that keeps two implementations of
+one rulebook honest.
+
+Word content is not duplicated. `WordPacks.kt` is the single source of truth and
+`web/scripts/sync-words.mjs` generates the TypeScript copy; CI fails if the two
+drift apart.
+
 ## Credits
 
 Typefaces are [Archivo Black](https://fonts.google.com/specimen/Archivo+Black)
 and [DM Sans](https://fonts.google.com/specimen/DM+Sans), both under the SIL Open
-Font License 1.1. Licence texts ship in `app/src/main/assets/licenses/`.
+Font License 1.1. Licence texts ship in `app/src/main/assets/licenses/` and are
+served alongside the web build.
 
 Code is MIT licensed.

@@ -1,0 +1,65 @@
+name: Deploy the web build to Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
+      # The word packs live in the Kotlin and are generated into the web build,
+      # so a change there has to reach the site too.
+      - 'app/src/main/java/io/github/whoissaaif/impostor/game/WordPacks.kt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Let a running deploy finish rather than cancelling it half-published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: web
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      # The generated word list is committed so the build needs no extra step.
+      # That only stays honest if CI fails when it drifts from the Kotlin.
+      - name: Check the word packs are in sync with the Kotlin
+        run: |
+          node scripts/sync-words.mjs
+          git diff --exit-code -- src/game/words.generated.ts \
+            || { echo "::error::words.generated.ts is stale. Run: node web/scripts/sync-words.mjs"; exit 1; }
+
+      - run: npm test
+      - run: npm run build
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

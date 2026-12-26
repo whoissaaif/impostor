@@ -1,0 +1,446 @@
+import { MAX_LAPS, MAX_PLAYERS, MIN_LAPS, MIN_PLAYERS, validate } from './game/model';
+import { eligibleSuspects } from './game/engine';
+import {
+  alive,
+  aliveImpostors,
+  aliveInnocents,
+  allImpostorsCaught,
+  currentSpeaker,
+  impostorsAtParity,
+  partnersFor,
+  player,
+  speakingOrder,
+  wordFor,
+  wrongVotesRemaining,
+  type Phase,
+  type RoundState,
+} from './game/round';
+import { categories } from './game/wordPacks';
+import { maxImpostorsFor, type Session } from './session';
+
+/** Player names are typed by people and then put into HTML. Always escape. */
+export function esc(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
+  );
+}
+
+export const formatClock = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+const chip = (text: string, cls = ''): string =>
+  `<span class="chip ${cls}">${esc(text)}</span>`;
+
+const act = (action: string, arg?: string | number): string =>
+  `data-act="${action}"${arg === undefined ? '' : ` data-arg="${esc(String(arg))}"`}`;
+
+/** The parity meter: one pip per living player, impostors in danger colour. */
+function pips(good: number, bad: number): string {
+  const green = '<span class="pip"></span>'.repeat(good);
+  const red = '<span class="pip bad"></span>'.repeat(bad);
+  return `<span class="pips" role="img" aria-label="${good} innocents against ${bad} impostors">${green}${
+    bad > 0 ? `<span class="vs">vs</span>${red}` : ''
+  }</span>`;
+}
+
+function stepper(label: string, caption: string, value: number, action: string, lo: number, hi: number): string {
+  return `<div class="setting">
+    <div class="grow"><div class="card-title">${esc(label)}</div>
+      <p class="lede" style="font-size:.85rem">${esc(caption)}</p></div>
+    <button class="square" ${act(action + '-down')} ${value <= lo ? 'disabled' : ''}
+      aria-label="Fewer ${esc(label)}">&minus;</button>
+    <strong style="min-width:2ch;text-align:center;font-family:var(--display);font-size:1.3rem">${value}</strong>
+    <button class="square" ${act(action + '-up')} ${value >= hi ? 'disabled' : ''}
+      aria-label="More ${esc(label)}">+</button>
+  </div>`;
+}
+
+function toggle(label: string, caption: string, on: boolean, action: string): string {
+  return `<div class="setting">
+    <div class="grow"><div class="card-title">${esc(label)}</div>
+      <p class="lede" style="font-size:.85rem">${esc(caption)}</p></div>
+    <span class="switch" role="switch" tabindex="0" aria-checked="${on}"
+      aria-label="${esc(label)}" ${act(action)}></span>
+  </div>`;
+}
+
+function scoreboard(s: Session, cls = 'success'): string {
+  const ranked = Object.entries(s.scores).sort((a, b) => b[1] - a[1]);
+  if (ranked.length === 0) return '';
+  const rows = ranked
+    .map(
+      ([name, points], i) =>
+        `<div><span class="place">${i + 1}.</span><span class="grow">${esc(name)}</span><span class="pts">${points}</span></div>`,
+    )
+    .join('');
+  return `<p class="label">Scoreboard</p>
+    <div class="card ${cls}"><div class="scores">${rows}</div></div>`;
+}
+
+// ------------------------------------------------------------------- setup
+
+export function setupScreen(s: Session): string {
+  const set = s.settings;
+  const problems = validate(set);
+  const cap = maxImpostorsFor(set.playerNames);
+
+  const names = set.playerNames
+    .map(
+      (name, i) => `<div class="row">
+        <input type="text" class="grow" value="${esc(name)}" ${act('name', i)}
+          aria-label="Player ${i + 1} name" placeholder="Player ${i + 1}" />
+        <button class="square" ${act('remove', i)}
+          ${set.playerNames.length <= MIN_PLAYERS ? 'disabled' : ''}
+          aria-label="Remove ${esc(name)}">&times;</button>
+      </div>`,
+    )
+    .join('');
+
+  const chips = categories
+    .map(
+      (c) =>
+        `<button class="chip ${set.categories.includes(c) ? 'accent' : ''}"
+          style="box-shadow:${set.categories.includes(c) ? '3px 3px 0 var(--ink)' : 'none'};cursor:pointer"
+          role="checkbox" aria-checked="${set.categories.includes(c)}" ${act('category', c)}>${esc(c)}</button>`,
+    )
+    .join('');
+
+  return `
+    <h1>Impostor</h1>
+    <p class="lede">One device. One secret word. Someone here does not have it.</p>
+    ${scoreboard(s)}
+    ${s.roundNumber > 0 ? `<button class="info wide" ${act('reset-scores')}>Clear the board</button>` : ''}
+
+    <p class="label">Players &middot; ${set.playerNames.length}</p>
+    <div class="card">
+      ${names}
+      ${
+        set.playerNames.length < MAX_PLAYERS
+          ? `<button class="info wide" ${act('add')}>Add player</button>`
+          : ''
+      }
+    </div>
+
+    <p class="label">The round</p>
+    <div class="card">
+      ${stepper('Impostors', `Up to ${cap} with ${set.playerNames.length} players`, set.impostorCount, 'impostors', 1, cap)}
+      ${stepper('Clue laps', 'One spoken word each, per lap', set.clueLaps, 'laps', MIN_LAPS, MAX_LAPS)}
+    </div>
+
+    <p class="label">Options</p>
+    <div class="card">
+      ${toggle('Give impostors a hint', 'One associated word. Off is brutal.', set.hintsForImpostors, 'hints')}
+      ${
+        set.impostorCount > 1
+          ? toggle("Impostors know each other", "They see their partners' names", set.impostorsKnowEachOther, 'partners')
+          : ''
+      }
+      ${toggle(
+        'Clue turn timer',
+        set.clueTurnTimerSeconds === null
+          ? 'No limit on a turn'
+          : `${set.clueTurnTimerSeconds} seconds to say your word`,
+        set.clueTurnTimerSeconds !== null,
+        'clue-timer',
+      )}
+      ${
+        set.clueTurnTimerSeconds === null
+          ? ''
+          : stepper('Seconds', 'Per speaker', set.clueTurnTimerSeconds, 'clue-seconds', 5, 60)
+      }
+      ${toggle(
+        'Discussion timer',
+        set.discussionTimerSeconds === null
+          ? 'Argue as long as you like'
+          : `${formatClock(set.discussionTimerSeconds)} to argue`,
+        set.discussionTimerSeconds !== null,
+        'talk-timer',
+      )}
+      ${
+        set.discussionTimerSeconds === null
+          ? ''
+          : stepper('Seconds', 'Per discussion', set.discussionTimerSeconds, 'talk-seconds', 30, 300)
+      }
+    </div>
+
+    <p class="label">Categories</p>
+    <div class="wrap">${chips}</div>
+
+    ${
+      problems.length > 0
+        ? `<div class="card danger"><div class="card-title">Not ready yet</div>
+            ${problems.map((p) => `<p>&bull; ${esc(p)}</p>`).join('')}</div>`
+        : ''
+    }
+    <button class="wide" ${act('deal')} ${problems.length > 0 ? 'disabled' : ''}>
+      ${s.roundNumber === 0 ? 'Deal the cards' : `Deal round ${s.roundNumber + 1}`}
+    </button>`;
+}
+
+// ------------------------------------------------------------------ reveal
+
+export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, { kind: 'reveal' }>): string {
+  const left = r.players.length - phase.seenPlayerIds.size;
+  const cards = r.players
+    .map((p) => {
+      const seen = phase.seenPlayerIds.has(p.id);
+      return `<button class="card pick ${seen ? 'spent' : ''}" ${act('open', p.id)} ${seen ? 'disabled' : ''}>
+        <span class="card-title">${esc(p.name)}</span>
+        <span class="label">${seen ? 'Seen' : 'Tap to see'}</span>
+      </button>`;
+    })
+    .join('');
+  return `
+    <div class="row between"><h2>Pick a card</h2>${chip(`Round ${s.roundNumber}`, 'accent')}</div>
+    <p class="lede">${
+      left === r.players.length
+        ? 'Tap your own name, read it, then pass the device on.'
+        : `${left} still to look.`
+    }</p>
+    <div class="grid">${cards}</div>`;
+}
+
+export function revealCardScreen(r: RoundState, playerId: number): string {
+  const who = player(r, playerId);
+  const word = wordFor(r, playerId);
+  const hint = r.impostorHints.get(playerId);
+  const partners = partnersFor(r, playerId);
+
+  const body =
+    word !== null
+      ? `<div class="card success" style="padding:22px">
+          <span class="label">Your word</span>
+          <div class="big">${esc(word)}</div>
+          <p>Everyone has this except the impostor${r.settings.impostorCount > 1 ? 's' : ''}.</p>
+        </div>`
+      : `<div class="card danger" style="padding:22px">
+          <span class="label">You are the</span>
+          <div class="big">IMPOSTOR</div>
+          <p>Everyone else shares a word. Work out what it is without giving yourself away.</p>
+        </div>
+        ${
+          hint
+            ? `<div class="card info"><span class="label">Your only hint</span>
+                <div class="card-title" style="font-size:1.6rem">${esc(hint)}</div></div>`
+            : `<div class="card spent"><div class="card-title">No hint this round</div>
+                <p>The table turned hints off. You are going in blind.</p></div>`
+        }
+        ${
+          partners.length > 0
+            ? `<div class="card"><span class="label">With you</span>
+                <div class="card-title">${esc(partners.join(' \u00b7 '))}</div></div>`
+            : ''
+        }`;
+
+  return `
+    <p class="label">Keep this to yourself</p>
+    <h2>${esc(who.name)}</h2>
+    ${body}
+    <button class="wide" ${act('seen')}>Got it &mdash; pass it on</button>
+    <p class="lede" style="font-size:.85rem">Check nobody is reading over your shoulder first.</p>`;
+}
+
+// --------------------------------------------------------------- clue laps
+
+export function clueScreen(r: RoundState, phase: Extract<Phase, { kind: 'clue' }>, seconds: number | null): string {
+  const speaker = currentSpeaker(r);
+  const order = speakingOrder(r);
+  const rows = order
+    .map((p, i) => {
+      const state =
+        i < phase.turnIndex ? chip('Spoken', 'spent') : i === phase.turnIndex ? chip('Now', 'accent') : chip('Waiting');
+      return `<div><span class="grow"${i === phase.turnIndex ? ' style="font-weight:700"' : ''}>${esc(p.name)}</span>${state}</div>`;
+    })
+    .join('');
+
+  return `
+    <div class="row between">
+      <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${r.settings.clueLaps}`}</span>
+      ${pips(aliveInnocents(r), aliveImpostors(r))}
+    </div>
+    ${
+      phase.tieBreak && phase.turnIndex === 0
+        ? `<div class="card danger"><div class="card-title">The vote deadlocked</div>
+            <p>One more word each, starting with ${esc(player(r, phase.starterId).name)}.
+            Deadlock again and the impostors take the round.</p></div>`
+        : ''
+    }
+    <h2>Say one word</h2>
+    <div class="card accent" style="padding:22px">
+      <span class="label">Your turn</span>
+      <div class="big">${esc(speaker?.name ?? '')}</div>
+      <p>One word that fits the secret, out loud. Not the word itself.</p>
+    </div>
+    ${
+      seconds === null
+        ? ''
+        : `<div class="card ${seconds === 0 ? 'danger' : 'info'}"><div class="row between">
+            <span class="card-title">${seconds === 0 ? 'Time' : 'Time left'}</span>
+            <span class="big" style="font-size:1.6rem">${formatClock(seconds)}</span></div></div>`
+    }
+    <button class="wide" ${act('next-speaker')}>
+      ${phase.turnIndex === order.length - 1 ? 'Last word said' : 'Said it \u2014 next'}
+    </button>
+    <p class="label">This lap</p>
+    <div class="card list">${rows}</div>`;
+}
+
+export function discussionScreen(r: RoundState, seconds: number | null): string {
+  return `
+    <p class="label">All words are in</p>
+    <h2>Talk it out</h2>
+    <p class="lede">Who sounded like they were guessing? Accuse, defend, change your mind.</p>
+    ${
+      seconds === null
+        ? ''
+        : `<div class="card ${seconds === 0 ? 'danger' : 'accent'}" style="padding:22px">
+            <span class="label">${seconds === 0 ? 'Time is up' : 'Time left'}</span>
+            <div class="big">${formatClock(seconds)}</div></div>`
+    }
+    <div class="card">
+      <div class="row between"><span class="card-title">Still in</span>${pips(aliveInnocents(r), aliveImpostors(r))}</div>
+      <p>${esc(alive(r).map((p) => p.name).join(' \u00b7 '))}</p>
+    </div>
+    <button class="wide" ${act('open-vote')}>Vote now</button>`;
+}
+
+// ------------------------------------------------------------------ voting
+
+export function voteScreen(
+  s: Session,
+  r: RoundState,
+  phase: Extract<Phase, { kind: 'vote' }>,
+  voter: ReturnType<typeof alive>[number] | null,
+): string {
+  const head = `<div class="row between"><span class="label">Private vote</span>
+    ${chip(`${phase.ballots.size} of ${alive(r).length} in`)}</div>`;
+
+  if (voter === null) {
+    return `${head}
+      <h2>All in</h2>
+      <div class="card accent" style="padding:22px">
+        <p>Every ballot is cast. Put the device where everyone can see it.</p></div>
+      <button class="wide" ${act('count')}>Count the votes</button>`;
+  }
+  if (!s.handedOver) {
+    return `${head}
+      <h2>Pass the device</h2>
+      <div class="card accent" style="padding:22px">
+        <span class="label">Hand it to</span><div class="big">${esc(voter.name)}</div></div>
+      <button class="wide" ${act('handover')}>I am ${esc(voter.name)}</button>
+      <p class="lede" style="font-size:.85rem">Nobody can see who voted for whom until the count.</p>`;
+  }
+  const options = eligibleSuspects(r, voter.id)
+    .map(
+      (p) =>
+        `<button class="card pick wide" ${act('ballot', p.id)}><span class="card-title">${esc(p.name)}</span></button>`,
+    )
+    .join('');
+  return `${head}
+    <h2>Who is it?</h2>
+    <p class="lede">${esc(voter.name)}, pick one. You cannot vote for yourself.</p>
+    ${options}`;
+}
+
+export function tieScreen(r: RoundState, phase: Extract<Phase, { kind: 'tieVoided' }>): string {
+  const names = phase.tiedPlayerIds.map((id) => player(r, id).name).join(' \u00b7 ');
+  return `
+    <p class="label">Vote ${r.votesHeld}</p>
+    <h1>Deadlock</h1>
+    <div class="card danger" style="padding:22px">
+      <span class="label">Level on</span>
+      <div class="card-title" style="font-size:1.5rem">${esc(names)}</div>
+      <p>Nobody goes out. This one is forgiven &mdash; the next deadlock in this round
+      gives it to the impostors.</p>
+    </div>
+    <div class="card"><div class="card-title">One more word each</div>
+      <p>A tie-break lap, then straight back to the vote. The app will name who starts, at random.</p></div>
+    <button class="wide" ${act('tie-break')}>Start the tie-break lap</button>`;
+}
+
+export function eliminationScreen(r: RoundState, phase: Extract<Phase, { kind: 'elimination' }>): string {
+  const out = player(r, phase.playerId);
+  const slack = wrongVotesRemaining(r);
+  const note = allImpostorsCaught(r)
+    ? r.settings.impostorCount === 1
+      ? 'That was the impostor. They get one guess at the word.'
+      : 'Every impostor is out. Together they get one guess at the word.'
+    : impostorsAtParity(r)
+      ? 'The counts are level. The impostors can no longer be outvoted.'
+      : `${slack === 1 ? 'One' : slack} more wrong vote${slack === 1 ? '' : 's'} and the counts go level \u2014 the impostors take it.`;
+
+  return `
+    <p class="label">Vote ${r.votesHeld} &middot; ${phase.tally.get(phase.playerId) ?? 0} votes</p>
+    <h1>Out</h1>
+    <div class="card ${phase.wasImpostor ? 'success' : 'danger'}" style="padding:22px">
+      <h2>${esc(out.name)}</h2>
+      <div class="card-title" style="font-size:1.4rem">
+        ${phase.wasImpostor ? 'was an IMPOSTOR' : 'was INNOCENT'}</div>
+    </div>
+    <div class="card">
+      <div class="row between"><span class="card-title">Still in</span>${pips(aliveInnocents(r), aliveImpostors(r))}</div>
+      <p class="lede">${esc(note)}</p>
+    </div>
+    <button class="wide ${impostorsAtParity(r) ? 'danger' : ''}" ${act('resolve')}>
+      ${allImpostorsCaught(r) ? 'Hear their guess' : impostorsAtParity(r) ? 'See the result' : 'Next clue lap'}
+    </button>`;
+}
+
+// -------------------------------------------------------------------- end
+
+export function finalGuessScreen(r: RoundState): string {
+  const caught = r.players.filter((p) => p.role === 'IMPOSTOR').map((p) => p.name);
+  return `
+    <p class="label">Caught</p>
+    <h2>${caught.length === 1 ? 'One guess' : 'One guess between you'}</h2>
+    <div class="card danger">
+      <div class="card-title" style="font-size:1.4rem">${esc(caught.join(' \u00b7 '))}</div>
+      <p>${
+        caught.length === 1
+          ? 'You are out &mdash; but name the secret word and you still take the round.'
+          : 'You are both out &mdash; agree on one word between you and you still take the round.'
+      }</p>
+    </div>
+    <div class="card">
+      <span class="label">The secret word was&hellip;</span>
+      <input type="text" id="guess" placeholder="Type your guess" aria-label="Your guess at the secret word" />
+    </div>
+    <button class="wide" ${act('guess')}>Lock it in</button>`;
+}
+
+export function resultScreen(s: Session, r: RoundState, phase: Extract<Phase, { kind: 'over' }>): string {
+  const innocentsWon = phase.winner === 'INNOCENTS';
+  const many = r.settings.impostorCount > 1;
+  const reason = {
+    ALL_IMPOSTORS_CAUGHT: many ? 'Caught, and their guess missed.' : 'Caught, and the guess missed.',
+    IMPOSTORS_GUESSED_WORD: 'Caught \u2014 then named the word.',
+    IMPOSTORS_REACHED_PARITY: 'Too many innocents voted out. The counts went level.',
+    SECOND_TIE: 'The table deadlocked twice and ran out of rope.',
+  }[phase.reason];
+
+  const who = r.players
+    .map((p) => {
+      const gained = s.lastAward[p.id] ?? 0;
+      return `<div><span class="grow">${esc(p.name)}</span>
+        ${p.role === 'IMPOSTOR' ? chip('Impostor', 'danger') : ''}
+        ${chip(gained > 0 ? `+${gained}` : '0', gained > 0 ? 'accent' : 'spent')}</div>`;
+    })
+    .join('');
+
+  return `
+    <p class="label">Round ${s.roundNumber}</p>
+    <h1>${innocentsWon ? 'Innocents win' : many ? 'Impostors win' : 'Impostor wins'}</h1>
+    <div class="card ${innocentsWon ? 'success' : 'danger'}" style="padding:22px">
+      <div class="card-title">${esc(reason)}</div>
+      <span class="label" style="margin-top:8px">The word was</span>
+      <div class="big">${esc(r.secret.word)}</div>
+      ${phase.guess ? `<p style="text-align:center">They guessed &ldquo;${esc(phase.guess)}&rdquo;</p>` : ''}
+    </div>
+    <p class="label">Who was who</p>
+    <div class="card list">${who}</div>
+    ${scoreboard(s)}
+    <button class="wide" ${act('deal')}>Next round</button>
+    <button class="info wide" ${act('setup')}>Change the setup</button>`;
+}
