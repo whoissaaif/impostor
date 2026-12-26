@@ -1,5 +1,4 @@
 import {
-  DEFAULT_LAP_TIMER,
   LAP_TIMER_CHOICES,
   MAX_LAPS,
   MAX_PLAYERS,
@@ -31,6 +30,7 @@ import {
   type WordPack,
 } from './game/customPacks';
 import {
+  defaultRules,
   hasBeenPlayed,
   leaderOf,
   maxImpostorsFor,
@@ -349,14 +349,17 @@ export function settingsScreen(s: Session): string {
       </div>`,
     )
     .join('');
+  // Compared against defaultRules() rather than against a second copy of the
+  // defaults written out here, which would drift the moment one of them changed.
+  const base = defaultRules();
   const isDefault =
-    r.clueLaps === 2 &&
-    r.hintsForImpostors &&
-    !r.impostorsKnowEachOther &&
-    r.lapTimerSeconds === DEFAULT_LAP_TIMER &&
-    r.discussionTimerSeconds === null &&
-    r.categories.length === categories.length &&
-    categories.every((c) => r.categories.includes(c));
+    r.clueLaps === base.clueLaps &&
+    r.hintsForImpostors === base.hintsForImpostors &&
+    r.impostorsKnowEachOther === base.impostorsKnowEachOther &&
+    r.lapTimerSeconds === base.lapTimerSeconds &&
+    r.discussionTimerSeconds === base.discussionTimerSeconds &&
+    r.categories.length === base.categories.length &&
+    base.categories.every((c) => r.categories.includes(c));
 
   return `
     <div class="row">
