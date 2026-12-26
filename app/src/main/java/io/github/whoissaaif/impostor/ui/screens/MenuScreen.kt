@@ -36,7 +36,16 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
 fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
     val context = LocalContext.current
 
-    ArcadeScreen {
+    // Not scrollable, so the footer can be pushed to the bottom of the screen
+    // with a weighted spacer. Inside a verticalScroll the available height is
+    // infinite, a weight measures to nothing, and the mark ends up stranded
+    // halfway up a tall phone with a field of empty ground beneath it.
+    //
+    // Safe here because the menu is six fixed rows that cannot grow. If a very
+    // large font does overflow it, the weight collapses to zero first and the
+    // footer is what goes off the bottom — the version and a link, rather than
+    // any of the four buttons.
+    ArcadeScreen(scrollable = false) {
         Text("Impostor", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
         Text(
             "One phone. One secret word. Someone at this table does not have it.",
@@ -81,7 +90,7 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(Arcade.Gap))
+        Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "v${BuildConfig.VERSION_NAME}",
@@ -91,7 +100,6 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
             )
             GitHubMark(onClick = { openRepository(context) })
         }
-        Spacer(Modifier.height(Arcade.Gap))
     }
 }
 
