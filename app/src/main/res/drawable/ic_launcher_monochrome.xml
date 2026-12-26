@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The themed-icon variant, for Android 13 and later.
+    
+    The system keeps only this drawable's alpha channel and tints it with the
+    wallpaper palette, so a filled shape becomes a featureless blob: pointing
+    <monochrome> at the full-colour foreground, as this project did, produced a
+    plain white card with no keyline and no dot. Here the card is an outline and
+    the dot is solid, so the alpha channel itself carries the mark.
+
+    The shadow is left out deliberately. Tinted flat it would merge with the
+    card into one slab, and a shadow means nothing without a second colour to
+    cast it against.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The card, as a keyline only. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0B0B0B"
+        android:strokeWidth="6"
+        android:pathData="M40,29 h28 a6,6 0 0 1 6,6 v38 a6,6 0 0 1 -6,6 h-28 a6,6 0 0 1 -6,-6 v-38 a6,6 0 0 1 6,-6 z" />
+    <!-- The mark. -->
+    <path
+        android:fillColor="#0B0B0B"
+        android:pathData="M43.5,54 a10.5,10.5 0 0 1 21,0 a10.5,10.5 0 0 1 -21,0 z" />
+</vector>

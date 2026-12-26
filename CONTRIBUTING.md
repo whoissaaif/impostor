@@ -130,6 +130,46 @@ Flat, bold, graphic.
 - All text on coloured fills is black. Touch targets ≥ 44dp.
 - No gradients, no blurred elevation, no emoji.
 
+## The app icon
+
+The mark is a dealt card carrying the impostor's dot: paper card, 2.5dp-scale
+black keyline, hard offset shadow, `#FF5376` dot, on the accent ground. It is
+drawn four times and all four have to agree:
+
+| File | What it is |
+|---|---|
+| `res/drawable/ic_launcher_foreground.xml` | the adaptive foreground |
+| `res/drawable/ic_launcher_background.xml` | the flat accent ground |
+| `res/drawable/ic_launcher_monochrome.xml` | the Android 13+ themed icon |
+| `res/mipmap-*/ic_launcher*.webp` | legacy rasters, generated |
+| `web/public/favicon.svg` | the web build |
+
+Two rules, both learned the hard way:
+
+- **The adaptive safe zone is a hard constraint, not a guideline.** Only the
+  central 72dp circle of the 108dp canvas survives a launcher's mask. The card,
+  its keyline *and* its shadow are sized and centred as one composition to sit
+  inside a radius of 36 from (54,54). The icon this replaced put the card's
+  corners at a radius of 42.6, so every circular launcher was quietly slicing
+  them off.
+- **The monochrome drawable cannot be the colour one.** Themed icons keep only
+  the alpha channel and tint it, so a filled shape becomes a featureless blob —
+  which is exactly what pointing `<monochrome>` at the foreground produced. The
+  themed variant draws the card as a keyline and the dot as a fill, so the alpha
+  channel itself carries the mark, and it drops the shadow, which means nothing
+  without a second colour to cast it against.
+
+The raster mipmaps are generated, not drawn:
+
+```bash
+python tools/render_launcher_icons.py   # needs Pillow; output is committed
+```
+
+Nothing on a supported device loads them — `minSdk` is 30 and an `anydpi`
+resource beats every density qualifier — but they are kept correct because
+F-Droid extracts an app's icon from the raster mipmaps rather than rendering the
+vector.
+
 ## Conventions
 
 - `RoundState` is immutable; every transition returns a new instance.

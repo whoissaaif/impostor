@@ -1,8 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!--
+  The same mark as the Android launcher icon, drawn for a square rather than a
+  masked circle, so the card can sit larger in the frame than it does there.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Impostor">
   <rect width="64" height="64" rx="12" fill="#FFD93D"/>
-  <rect x="17" y="15" width="31" height="38" rx="5" fill="#0B0B0B"/>
-  <rect x="13" y="11" width="31" height="38" rx="5" fill="#FFFFFF" stroke="#0B0B0B" stroke-width="3"/>
-  <rect x="19" y="19" width="19" height="4" rx="2" fill="#0B0B0B"/>
-  <rect x="19" y="28" width="13" height="4" rx="2" fill="#0B0B0B"/>
-  <rect x="19" y="37" width="16" height="4" rx="2" fill="#0B0B0B"/>
+  <rect x="19" y="16" width="31" height="38" rx="5" fill="#0B0B0B"/>
+  <rect x="15" y="12" width="31" height="38" rx="5" fill="#FFFFFF" stroke="#0B0B0B" stroke-width="3"/>
+  <circle cx="30.5" cy="31" r="8" fill="#FF5376" stroke="#0B0B0B" stroke-width="2.5"/>
 </svg>

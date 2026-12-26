@@ -1,26 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The app's signature in one mark: a face-down card with the theme's hard
-    offset shadow. Flat fills and a thick keyline, so it survives being shrunk
-    to a notification badge.
+    The app's signature in one mark: a dealt card carrying the impostor's dot,
+    with the theme's hard offset shadow. Flat fills and a thick keyline, so it
+    survives being shrunk to a notification badge.
+
+    The geometry is set by the adaptive-icon safe zone, not by taste. Only the
+    central 72dp circle of this 108dp canvas is guaranteed to survive a
+    launcher's mask, so the card, its keyline and its shadow are sized and
+    centred as one composition to sit inside a radius of 36 from (54,54).
+    Drawing the card larger looks better here and loses its corners on any
+    launcher that masks to a circle.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- The offset shadow. -->
+    <!-- The offset shadow: a second silhouette in solid ink, never a blur. -->
     <path
         android:fillColor="#0B0B0B"
-        android:pathData="M35,38 h44 a5,5 0 0 1 5,5 v44 a5,5 0 0 1 -5,5 h-44 a5,5 0 0 1 -5,-5 v-44 a5,5 0 0 1 5,-5 z" />
+        android:pathData="M43,32 h28 a6,6 0 0 1 6,6 v38 a6,6 0 0 1 -6,6 h-28 a6,6 0 0 1 -6,-6 v-38 a6,6 0 0 1 6,-6 z" />
     <!-- The card face. -->
     <path
         android:fillColor="#FFFFFF"
         android:strokeColor="#0B0B0B"
-        android:strokeWidth="5"
-        android:pathData="M29,24 h44 a5,5 0 0 1 5,5 v44 a5,5 0 0 1 -5,5 h-44 a5,5 0 0 1 -5,-5 v-44 a5,5 0 0 1 5,-5 z" />
-    <!-- A blanked-out word: three bars, the middle one missing its end. -->
+        android:strokeWidth="4.5"
+        android:pathData="M39,28 h28 a6,6 0 0 1 6,6 v38 a6,6 0 0 1 -6,6 h-28 a6,6 0 0 1 -6,-6 v-38 a6,6 0 0 1 6,-6 z" />
+    <!-- The mark. Impostor pink, the one colour the table learns to dread. -->
     <path
-        android:fillColor="#0B0B0B"
-        android:pathData="M36,37 h30 v7 h-30 z M36,50 h18 v7 h-18 z M36,63 h24 v7 h-24 z" />
+        android:fillColor="#FF5376"
+        android:strokeColor="#0B0B0B"
+        android:strokeWidth="3.5"
+        android:pathData="M42.5,53 a10.5,10.5 0 0 1 21,0 a10.5,10.5 0 0 1 -21,0 z" />
 </vector>
