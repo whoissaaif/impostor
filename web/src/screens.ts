@@ -1,11 +1,18 @@
-import { MAX_LAPS, MAX_PLAYERS, MIN_LAPS, MIN_PLAYERS, validate } from './game/model';
+import {
+  DEFAULT_LAP_TIMER,
+  LAP_TIMER_CHOICES,
+  MAX_LAPS,
+  MAX_PLAYERS,
+  MIN_LAPS,
+  MIN_PLAYERS,
+  validate,
+} from './game/model';
 import { eligibleSuspects } from './game/engine';
 import {
   alive,
   aliveImpostors,
   aliveInnocents,
   allImpostorsCaught,
-  currentSpeaker,
   impostorsAtParity,
   partnersFor,
   player,
@@ -279,7 +286,7 @@ function houseRulesCard(s: Session): string {
     r.hintsForImpostors ? 'hints on' : 'no hints',
     r.categories.length === 1 ? '1 category' : `${r.categories.length} categories`,
   ];
-  if (r.clueTurnTimerSeconds !== null) parts.push(`${r.clueTurnTimerSeconds}s a turn`);
+  parts.push(`${r.lapTimerSeconds / 60} min a lap`);
   if (r.discussionTimerSeconds !== null) parts.push(`${formatClock(r.discussionTimerSeconds)} to argue`);
   return `<button class="pick grow" ${act('settings')}>
     <div class="row between">
@@ -317,7 +324,7 @@ export function settingsScreen(s: Session): string {
     r.clueLaps === 2 &&
     r.hintsForImpostors &&
     !r.impostorsKnowEachOther &&
-    r.clueTurnTimerSeconds === null &&
+    r.lapTimerSeconds === DEFAULT_LAP_TIMER &&
     r.discussionTimerSeconds === null &&
     r.categories.length === categories.length &&
     categories.every((c) => r.categories.includes(c));
@@ -336,19 +343,16 @@ export function settingsScreen(s: Session): string {
 
     <p class="label">Timers</p>
     <div class="card">
-      ${toggle(
-        'Clue turn timer',
-        r.clueTurnTimerSeconds === null
-          ? 'No limit on a turn'
-          : `${r.clueTurnTimerSeconds} seconds to say your word`,
-        r.clueTurnTimerSeconds !== null,
-        'clue-timer',
-      )}
-      ${
-        r.clueTurnTimerSeconds === null
-          ? ''
-          : stepper('Seconds', 'Per speaker', r.clueTurnTimerSeconds, 'clue-seconds', 5, 60)
-      }
+      <div class="card-title">Lap length</div>
+      <p class="lede" style="font-size:.85rem">A whole lap is timed, not each speaker.
+        The lap ends when it runs out.</p>
+      <div class="wrap">${LAP_TIMER_CHOICES.map(
+        (choice) =>
+          `<button class="chip ${r.lapTimerSeconds === choice ? 'accent' : ''}"
+            style="box-shadow:${r.lapTimerSeconds === choice ? '3px 3px 0 var(--ink)' : 'none'};cursor:pointer"
+            role="radio" aria-checked="${r.lapTimerSeconds === choice}"
+            ${act('lap-timer', choice)}>${choice / 60} min</button>`,
+      ).join('')}</div>
       ${toggle(
         'Discussion timer',
         r.discussionTimerSeconds === null
@@ -383,8 +387,8 @@ export function settingsScreen(s: Session): string {
     <button class="paper wide" ${act('rules-default')} ${isDefault ? 'disabled' : ''}>
       Back to the defaults
     </button>
-    <p class="lede" style="font-size:.85rem">Two laps, no timers, hints on, every shipped
-      category. Your own categories are kept either way.</p>`;
+    <p class="lede" style="font-size:.85rem">Two laps, five minutes each, no discussion
+      timer, hints on, every shipped category. Your own categories are kept either way.</p>`;
 }
 
 /**
@@ -566,15 +570,24 @@ export function revealCardScreen(r: RoundState, playerId: number): string {
 
 // --------------------------------------------------------------- clue laps
 
-export function clueScreen(r: RoundState, phase: Extract<Phase, { kind: 'clue' }>, seconds: number | null): string {
-  const speaker = currentSpeaker(r);
-  const order = speakingOrder(r);
-  const rows = order
-    .map((p, i) => {
-      const state =
-        i < phase.turnIndex ? chip('Spoken', 'spent') : i === phase.turnIndex ? chip('Now', 'accent') : chip('Waiting');
-      return `<div><span class="grow"${i === phase.turnIndex ? ' style="font-weight:700"' : ''}>${esc(p.name)}</span>${state}</div>`;
-    })
+/**
+ * The clue lap. One word each, spoken aloud, for as long as the timer runs.
+ *
+ * The app conducts nothing. It cannot show what anybody said, because nothing
+ * is typed, and it no longer tracks whose turn it is either: the lap is timed
+ * as a whole and the device goes round the table on its own. So the roster
+ * below carries no per-player state — it is the order to go in, not a checklist.
+ */
+export function clueScreen(
+  r: RoundState,
+  phase: Extract<Phase, { kind: 'clue' }>,
+  seconds: number,
+): string {
+  const rows = speakingOrder(r)
+    .map(
+      (p, i) =>
+        `<div><span class="place">${i + 1}.</span><span class="grow">${esc(p.name)}</span></div>`,
+    )
     .join('');
 
   return `
@@ -584,32 +597,30 @@ export function clueScreen(r: RoundState, phase: Extract<Phase, { kind: 'clue' }
       ${pips(aliveInnocents(r), aliveImpostors(r))}
     </div>
     ${
-      phase.tieBreak && phase.turnIndex === 0
+      phase.tieBreak
         ? `<div class="card danger"><div class="card-title">The vote deadlocked</div>
-            <p>One more word each, starting with ${esc(player(r, phase.starterId).name)}.
-            Deadlock again and the impostors take the round.</p></div>`
+            <p>One more word each. Deadlock again and the impostors take the round.</p></div>`
         : ''
     }
-    <h2>Say one word</h2>
-    <div class="card accent" style="padding:22px">
-      <span class="label">Your turn</span>
-      <div class="big">${esc(speaker?.name ?? '')}</div>
-      <p>One word that fits the secret, out loud. Not the word itself.</p>
+    <h2>Say one word each</h2>
+    <div class="card ${seconds === 0 ? 'danger' : 'info'}" style="padding:22px">
+      <span class="label">${seconds === 0 ? 'Time' : 'This lap ends in'}</span>
+      <div class="big">${formatClock(seconds)}</div>
     </div>
-    ${
-      seconds === null
-        ? ''
-        : `<div class="card ${seconds === 0 ? 'danger' : 'info'}"><div class="row between">
-            <span class="card-title">${seconds === 0 ? 'Time' : 'Time left'}</span>
-            <span class="big" style="font-size:1.6rem">${formatClock(seconds)}</span></div></div>`
-    }
-    <button class="wide" ${act('next-speaker')}>
-      ${phase.turnIndex === order.length - 1 ? 'Last word said' : 'Said it \u2014 next'}
-    </button>
-    <p class="label">This lap</p>
+    <div class="card accent">
+      <span class="label">Start with</span>
+      <div class="card-title" style="font-size:1.6rem">${esc(player(r, phase.starterId).name)}</div>
+      <p>One word that fits the secret, out loud. Not the word itself. Pass the
+        device round and keep going until the time is up.</p>
+    </div>
+    <button class="wide" ${act('end-lap')}>Everyone has spoken</button>
+    <p class="lede" style="font-size:.85rem">Ends the lap early. It ends on its own
+      when the clock runs out.</p>
+    <p class="label">Go in this order</p>
     <div class="card list">${rows}</div>`;
 }
 
+/** Free argument, with the optional countdown. */
 export function discussionScreen(r: RoundState, seconds: number | null): string {
   return `
     ${homeButton('Leave this round', 'leave-ask')}

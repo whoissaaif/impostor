@@ -163,29 +163,34 @@ class RoundEngineTest {
 
         val clue = state.phase as Phase.Clue
         assertEquals(1, clue.lap)
-        assertEquals(0, clue.turnIndex)
         assertFalse(clue.tieBreak)
     }
 
     // ------------------------------------------------------------ clue laps
 
     @Test
-    fun `turns run out, then laps run out, then the table argues`() {
+    fun `laps run out, then the table argues`() {
         val state = stateWith(impostorIds = setOf(0))
         var s = RoundEngine.startClueCycle(state, Random(11))
+        assertEquals(1, (s.phase as Phase.Clue).lap)
 
-        // Lap 1: six speakers.
-        repeat(5) {
-            s = RoundEngine.advanceSpeaker(s, Random(11))
-            assertEquals(1, (s.phase as Phase.Clue).lap)
-        }
-        s = RoundEngine.advanceSpeaker(s, Random(11))
+        s = RoundEngine.endLap(s, Random(11))
         assertEquals(2, (s.phase as Phase.Clue).lap)
-        assertEquals(0, (s.phase as Phase.Clue).turnIndex)
 
         // Lap 2 is the last, so it ends in the discussion.
-        repeat(6) { s = RoundEngine.advanceSpeaker(s, Random(11)) }
+        s = RoundEngine.endLap(s, Random(11))
         assertEquals(Phase.Discussion, s.phase)
+    }
+
+    @Test
+    fun `a lap names a starter every time, so none opens in silence`() {
+        val state = stateWith(impostorIds = setOf(0))
+        var s = RoundEngine.startClueCycle(state, Random(7))
+        repeat(2) {
+            val clue = s.phase as? Phase.Clue ?: return@repeat
+            assertTrue(clue.starterId in s.alive.map { it.id })
+            s = RoundEngine.endLap(s, Random(7))
+        }
     }
 
     @Test
@@ -195,7 +200,6 @@ class RoundEngineTest {
         val starter = (s.phase as Phase.Clue).starterId
 
         assertEquals(starter, s.speakingOrder.first().id)
-        assertEquals(starter, s.currentSpeaker?.id)
         assertEquals(s.alive.size, s.speakingOrder.size)
         assertEquals(s.alive.map { it.id }.toSet(), s.speakingOrder.map { it.id }.toSet())
     }
@@ -264,7 +268,7 @@ class RoundEngineTest {
         state = RoundEngine.startTieBreakLap(state, Random(2))
         val breakLap = state.phase
         assertTrue(breakLap is Phase.Clue && breakLap.tieBreak)
-        repeat(3) { state = RoundEngine.advanceSpeaker(state, Random(2)) }
+        state = RoundEngine.endLap(state, Random(2))
         assertTrue("A tie-break lap rejoins at the vote", state.phase is Phase.Vote)
 
         state = RoundEngine.castBallot(state, 0, 1)
@@ -355,7 +359,6 @@ class RoundEngineTest {
 
         val clue = next.phase as Phase.Clue
         assertEquals(1, clue.lap)
-        assertEquals(0, clue.turnIndex)
         assertFalse(clue.tieBreak)
         assertTrue(next.alive.none { it.id == 2 })
     }

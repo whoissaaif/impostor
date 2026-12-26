@@ -1,5 +1,6 @@
 package io.github.whoissaaif.impostor.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
 import io.github.whoissaaif.impostor.ui.components.ArcadeToggleRow
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
+import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
 
@@ -66,21 +68,23 @@ fun SettingsScreen(vm: GameViewModel) {
 
         ArcadeSectionLabel("Timers")
         ArcadeSurface {
-            ArcadeToggleRow(
-                label = "Clue turn timer",
-                caption = rules.clueTurnTimerSeconds?.let { "$it seconds to say your word" }
-                    ?: "No limit on a turn",
-                checked = rules.clueTurnTimerSeconds != null,
-                onCheckedChange = { on -> vm.setClueTimer(if (on) DEFAULT_CLUE_TIMER else null) },
+            Text("Lap length", style = MaterialTheme.typography.titleMedium, color = ArcadeInk)
+            Text(
+                "A whole lap is timed, not each speaker. The lap ends when it runs out.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ArcadeMuted,
             )
-            rules.clueTurnTimerSeconds?.let { seconds ->
-                ArcadeStepper(
-                    label = "Seconds",
-                    value = seconds,
-                    range = 5..60,
-                    onChange = { vm.setClueTimer(it) },
-                )
+            Spacer(Modifier.height(Arcade.GapSmall))
+            Row(horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall)) {
+                GameSettings.LAP_TIMER_CHOICES.forEach { choice ->
+                    ArcadeSelectChip(
+                        text = "${choice / 60} min",
+                        selected = rules.lapTimerSeconds == choice,
+                        onClick = { vm.setLapTimer(choice) },
+                    )
+                }
             }
+            Spacer(Modifier.height(Arcade.Gap))
             ArcadeToggleRow(
                 label = "Discussion timer",
                 caption = rules.discussionTimerSeconds?.let { formatClock(it) + " to argue" }
@@ -164,8 +168,8 @@ fun SettingsScreen(vm: GameViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Two laps, no timers, hints on, every shipped category. Your own " +
-                "categories are kept either way.",
+            "Two laps, five minutes each, no discussion timer, hints on, every " +
+                "shipped category. Your own categories are kept either way.",
             style = MaterialTheme.typography.bodySmall,
             color = ArcadeMuted,
         )
@@ -199,7 +203,7 @@ fun HouseRulesCard(vm: GameViewModel, onOpen: () -> Unit) {
                         else -> "$on categories"
                     },
                 )
-                rules.clueTurnTimerSeconds?.let { append(" \u00b7 ${it}s a turn") }
+                append(" \u00b7 ${rules.lapTimerSeconds / 60} min a lap")
                 rules.discussionTimerSeconds?.let { append(" \u00b7 ${formatClock(it)} to argue") }
             },
             style = MaterialTheme.typography.bodySmall,

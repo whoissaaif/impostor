@@ -88,7 +88,6 @@ object RoundEngine {
         state.copy(
             phase = Phase.Clue(
                 lap = 1,
-                turnIndex = 0,
                 starterId = randomStarter(state, random),
                 tieBreak = false,
             ),
@@ -104,7 +103,6 @@ object RoundEngine {
         return state.copy(
             phase = Phase.Clue(
                 lap = state.settings.clueLaps,
-                turnIndex = 0,
                 starterId = randomStarter(state, random),
                 tieBreak = true,
             ),
@@ -112,21 +110,22 @@ object RoundEngine {
     }
 
     /**
-     * Hands the turn on. When the lap runs out this moves to the next lap, to
-     * the discussion, or straight back to the vote if it was a tie-break lap.
+     * Closes a clue lap, either because its timer ran out or because the table
+     * said everybody had spoken.
+     *
+     * This replaced `advanceSpeaker`, which moved one seat at a time and was
+     * the only thing that ended a lap. The per-turn step is gone with the
+     * button that drove it; what is left is the tail that decides where a
+     * finished lap goes — the next lap, the discussion, or straight back to the
+     * vote if it was a tie-break lap.
      */
-    fun advanceSpeaker(state: RoundState, random: Random = Random): RoundState {
+    fun endLap(state: RoundState, random: Random = Random): RoundState {
         val clue = requirePhase<Phase.Clue>(state)
-        val next = clue.turnIndex + 1
-        if (next < state.alive.size) {
-            return state.copy(phase = clue.copy(turnIndex = next))
-        }
         return when {
             clue.tieBreak -> state.copy(phase = Phase.Vote())
             clue.lap < state.settings.clueLaps -> state.copy(
                 phase = Phase.Clue(
                     lap = clue.lap + 1,
-                    turnIndex = 0,
                     starterId = randomStarter(state, random),
                     tieBreak = false,
                 ),

@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -29,20 +31,26 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 
 /**
- * The clue lap. One word each, spoken aloud.
+ * The clue lap. One word each, spoken aloud, for as long as the timer runs.
  *
- * The app cannot show what anybody said, because nothing is typed — a direct
- * consequence of the table choosing spoken clues. All it can do is name whose
- * turn it is and mark who has been, so the turn list below carries no history.
+ * The app conducts nothing. It cannot show what anybody said, because nothing
+ * is typed, and it no longer tracks whose turn it is either: the lap is timed
+ * as a whole and the phone goes round the table on its own. So the roster below
+ * carries no per-player state — it is the order to go in, not a checklist.
  */
 @Composable
 fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
-    val speaker = state.currentSpeaker
     val order = state.speakingOrder
     val seconds = rememberCountdown(
-        totalSeconds = state.settings.clueTurnTimerSeconds,
-        key = Triple(phase.lap, phase.turnIndex, phase.tieBreak),
-    )
+        totalSeconds = state.settings.lapTimerSeconds,
+        key = Triple(phase.lap, phase.tieBreak, state.votesHeld),
+    ) ?: 0
+
+    // The timer is what ends a lap, so running out has to actually end it.
+    // Guarded on the phase so a recomposition after the move cannot fire twice.
+    LaunchedEffect(seconds, phase) {
+        if (seconds == 0 && state.phase == phase) vm.endLap()
+    }
 
     ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -53,62 +61,64 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
             ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
         }
 
-        if (phase.tieBreak && phase.turnIndex == 0) {
+        if (phase.tieBreak) {
             ArcadeSurface(color = ArcadeDanger) {
                 Text("The vote deadlocked", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "One more word each, starting with ${state.player(phase.starterId).name}. " +
-                        "Deadlock again and the impostors take the round.",
+                    "One more word each. Deadlock again and the impostors take the round.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
 
         Text(
-            "Say one word",
+            "Say one word each",
             style = MaterialTheme.typography.displaySmall,
             color = ArcadeInk,
         )
-        ArcadeSurface(color = ArcadeAccent, contentPadding = 24.dp) {
-            Text("Your turn", style = MaterialTheme.typography.labelSmall)
+
+        ArcadeSurface(color = if (seconds == 0) ArcadeDanger else ArcadeInfo, contentPadding = 24.dp) {
+            Text(
+                if (seconds == 0) "Time" else "This lap ends in",
+                style = MaterialTheme.typography.labelSmall,
+            )
             Spacer(Modifier.height(Arcade.GapSmall))
             Text(
-                speaker?.name.orEmpty(),
+                formatClock(seconds),
                 style = MaterialTheme.typography.displayMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        ArcadeSurface(color = ArcadeAccent) {
+            Text("Start with", style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(Arcade.GapSmall))
             Text(
-                "One word that fits the secret, out loud. Not the word itself.",
+                state.player(phase.starterId).name,
+                style = MaterialTheme.typography.displaySmall,
+            )
+            Spacer(Modifier.height(Arcade.GapSmall))
+            Text(
+                "One word that fits the secret, out loud. Not the word itself. " +
+                    "Pass the phone round and keep going until the time is up.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
 
-        if (seconds != null) {
-            ArcadeSurface(color = if (seconds == 0) ArcadeDanger else ArcadeInfo) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (seconds == 0) "Time" else "Time left",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        formatClock(seconds),
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                }
-            }
-        }
-
         ArcadeButton(
-            text = if (phase.turnIndex == order.lastIndex) "Last word said" else "Said it \u2014 next",
-            onClick = vm::nextSpeaker,
+            text = "Everyone has spoken",
+            onClick = vm::endLap,
             modifier = Modifier.fillMaxWidth(),
         )
+        Text(
+            "Ends the lap early. It ends on its own when the clock runs out.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ArcadeMuted,
+        )
 
-        ArcadeSectionLabel("This lap")
+        ArcadeSectionLabel("Go in this order")
         ArcadeSurface {
             order.forEachIndexed { index, player ->
                 Row(
@@ -116,19 +126,16 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
+                        "${index + 1}.",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ArcadeMuted,
+                        modifier = Modifier.width(28.dp),
+                    )
+                    Text(
                         player.name,
-                        style = if (index == phase.turnIndex) {
-                            MaterialTheme.typography.titleMedium
-                        } else {
-                            MaterialTheme.typography.bodyLarge
-                        },
+                        style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    when {
-                        index < phase.turnIndex -> ArcadeChip("Spoken", spent = true)
-                        index == phase.turnIndex -> ArcadeChip("Now", color = ArcadeAccent)
-                        else -> ArcadeChip("Waiting", color = ArcadeInfo)
-                    }
                 }
             }
         }

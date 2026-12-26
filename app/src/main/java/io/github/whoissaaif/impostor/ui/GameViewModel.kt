@@ -283,8 +283,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         touch()
     }
 
-    fun setClueTimer(seconds: Int?) {
-        rules = rules.copy(clueTurnTimerSeconds = seconds)
+    /**
+     * How long a clue lap runs. Not optional: nothing else ends a lap.
+     *
+     * Anything outside the three choices is refused rather than coerced — a
+     * clamped value would be a lap length nobody picked.
+     */
+    fun setLapTimer(seconds: Int) {
+        if (seconds !in GameSettings.LAP_TIMER_CHOICES) return
+        rules = rules.copy(lapTimerSeconds = seconds)
         touch()
     }
 
@@ -612,8 +619,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------ clue laps
 
-    fun nextSpeaker() {
-        round = round?.let { RoundEngine.advanceSpeaker(it) }
+    /**
+     * Closes the lap, from the timer running out or the table saying so.
+     *
+     * Ignored unless a lap really is open: the timer's effect and the button
+     * can both fire at the moment the lap turns over, and [RoundEngine] fails
+     * loudly on a wrong-phase call rather than absorbing one.
+     */
+    fun endLap() {
+        val state = round ?: return
+        if (state.phase !is Phase.Clue) return
+        round = RoundEngine.endLap(state)
     }
 
     fun openVote() {

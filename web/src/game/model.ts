@@ -40,8 +40,9 @@ export interface GameSettings {
   readonly clueLaps: number;
   readonly hintsForImpostors: boolean;
   readonly impostorsKnowEachOther: boolean;
+  /** Not optional: nothing else ends a clue lap. One of LAP_TIMER_CHOICES. */
+  readonly lapTimerSeconds: number;
   /** null when the toggle is off. */
-  readonly clueTurnTimerSeconds: number | null;
   readonly discussionTimerSeconds: number | null;
   readonly categories: readonly string[];
 }
@@ -53,6 +54,17 @@ export const MAX_LAPS = 3;
 
 /** One impostor allowed per this many players. See {@link maxImpostors}. */
 export const PLAYERS_PER_IMPOSTOR = 3;
+
+/**
+ * How long a clue lap runs, in seconds: three, five or ten minutes.
+ *
+ * A lap is timed as a whole rather than per speaker. Timing each turn meant a
+ * countdown restarting under whoever happened to be talking, which reads as
+ * pressure on that player rather than pace for the table, and it needed the app
+ * to know whose turn it was.
+ */
+export const LAP_TIMER_CHOICES = [180, 300, 600] as const;
+export const DEFAULT_LAP_TIMER = 300;
 
 /**
  * The most impostors a table can take.
@@ -84,8 +96,9 @@ export function validate(settings: GameSettings): string[] {
     problems.push(`Clue laps must be ${MIN_LAPS} to ${MAX_LAPS}`);
   }
   if (settings.categories.length === 0) problems.push('Pick at least one category');
-  const clue = settings.clueTurnTimerSeconds;
-  if (clue !== null && (clue < 5 || clue > 120)) problems.push('Clue timer must be 5 to 120 seconds');
+  if (!(LAP_TIMER_CHOICES as readonly number[]).includes(settings.lapTimerSeconds)) {
+    problems.push('Pick a lap length');
+  }
   const talk = settings.discussionTimerSeconds;
   if (talk !== null && (talk < 15 || talk > 600)) {
     problems.push('Discussion timer must be 15 to 600 seconds');

@@ -190,7 +190,7 @@ describe('drawing from a table-written category', () => {
         clueLaps: 2,
         hintsForImpostors: true,
         impostorsKnowEachOther: false,
-        clueTurnTimerSeconds: null,
+        lapTimerSeconds: 300,
         discussionTimerSeconds: null,
         categories: ['custom:test'],
       },

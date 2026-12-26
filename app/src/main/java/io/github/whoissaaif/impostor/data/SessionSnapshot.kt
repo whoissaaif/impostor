@@ -56,7 +56,7 @@ data class HouseRules(
     val clueLaps: Int = 2,
     val hintsForImpostors: Boolean = true,
     val impostorsKnowEachOther: Boolean = false,
-    val clueTurnTimerSeconds: Int? = null,
+    val lapTimerSeconds: Int = GameSettings.DEFAULT_LAP_TIMER,
     val discussionTimerSeconds: Int? = null,
     val categories: List<String> = WordPacks.categories,
 ) {
@@ -67,7 +67,7 @@ data class HouseRules(
         clueLaps = clueLaps,
         hintsForImpostors = hintsForImpostors,
         impostorsKnowEachOther = impostorsKnowEachOther,
-        clueTurnTimerSeconds = clueTurnTimerSeconds,
+        lapTimerSeconds = lapTimerSeconds,
         discussionTimerSeconds = discussionTimerSeconds,
         categories = categories.toSet(),
     )
@@ -158,7 +158,9 @@ data class SessionSnapshot(
             version = SCHEMA,
             rules = rules.copy(
                 clueLaps = rules.clueLaps.coerceIn(GameSettings.MIN_LAPS, GameSettings.MAX_LAPS),
-                clueTurnTimerSeconds = rules.clueTurnTimerSeconds?.coerceIn(5, 60),
+                lapTimerSeconds = rules.lapTimerSeconds
+                    .takeIf { it in GameSettings.LAP_TIMER_CHOICES }
+                    ?: GameSettings.DEFAULT_LAP_TIMER,
                 discussionTimerSeconds = rules.discussionTimerSeconds?.coerceIn(30, 300),
                 categories = known.ifEmpty { WordPacks.categories },
             ),
@@ -238,7 +240,9 @@ data class LegacySnapshot(
             clueLaps = clueLaps,
             hintsForImpostors = hintsForImpostors,
             impostorsKnowEachOther = impostorsKnowEachOther,
-            clueTurnTimerSeconds = clueTurnTimerSeconds,
+            // clueTurnTimerSeconds is deliberately dropped rather than carried
+            // across: 15 seconds meant one speaker's turn and would make a
+            // five-minute lap start already expired. The default takes over.
             discussionTimerSeconds = discussionTimerSeconds,
             categories = categories,
         ),

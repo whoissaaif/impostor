@@ -35,8 +35,6 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
-const val DEFAULT_CLUE_TIMER = 15
-
 /**
  * Who is playing, under what name.
  *

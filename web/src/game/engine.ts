@@ -110,7 +110,6 @@ export function startClueCycle(state: RoundState, rng: Rng = defaultRng): RoundS
     phase: {
       kind: 'clue',
       lap: 1,
-      turnIndex: 0,
       starterId: randomStarter(state, rng),
       tieBreak: false,
     },
@@ -128,19 +127,22 @@ export function startTieBreakLap(state: RoundState, rng: Rng = defaultRng): Roun
     phase: {
       kind: 'clue',
       lap: state.settings.clueLaps,
-      turnIndex: 0,
       starterId: randomStarter(state, rng),
       tieBreak: true,
     },
   };
 }
 
-export function advanceSpeaker(state: RoundState, rng: Rng = defaultRng): RoundState {
+/**
+ * Closes a clue lap, either because its timer ran out or because the table said
+ * everybody had spoken.
+ *
+ * This replaced `advanceSpeaker`, which moved one seat at a time and was the
+ * only thing that ended a lap. The per-turn step is gone with the button that
+ * drove it; what is left is the tail that decides where a finished lap goes.
+ */
+export function endLap(state: RoundState, rng: Rng = defaultRng): RoundState {
   const clue = expectPhase(state, 'clue');
-  const next = clue.turnIndex + 1;
-  if (next < alive(state).length) {
-    return { ...state, phase: { ...clue, turnIndex: next } };
-  }
   if (clue.tieBreak) {
     return { ...state, phase: { kind: 'vote', ballots: new Map() } };
   }
@@ -150,7 +152,6 @@ export function advanceSpeaker(state: RoundState, rng: Rng = defaultRng): RoundS
       phase: {
         kind: 'clue',
         lap: clue.lap + 1,
-        turnIndex: 0,
         starterId: randomStarter(state, rng),
         tieBreak: false,
       },

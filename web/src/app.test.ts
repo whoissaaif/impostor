@@ -56,8 +56,8 @@ function playARound(): void {
     if (has('open')) {
       click('open');
       click('seen');
-    } else if (has('next-speaker')) {
-      click('next-speaker');
+    } else if (has('end-lap')) {
+      click('end-lap');
     } else if (has('open-vote')) {
       click('open-vote');
     } else if (has('handover')) {
@@ -211,7 +211,7 @@ describe('the menu and the saved games', () => {
           clueLaps: 3,
           hintsForImpostors: false,
           impostorsKnowEachOther: false,
-          clueTurnTimerSeconds: null,
+          clueTurnTimerSeconds: 15,
           discussionTimerSeconds: null,
           categories: ['food'],
         },
@@ -295,7 +295,7 @@ describe('leaving a round', () => {
         click('open');
         expect(has('leave-ask')).toBe(true);
         click('seen');
-      } else if (has('next-speaker')) click('next-speaker');
+      } else if (has('end-lap')) click('end-lap');
       else if (has('open-vote')) click('open-vote');
       else if (has('handover')) click('handover');
       else if (has('ballot')) click('ballot');
@@ -393,7 +393,7 @@ describe('the page', () => {
       click('open');
       click('seen');
     }
-    while (has('next-speaker')) click('next-speaker');
+    while (has('end-lap')) click('end-lap');
     click('open-vote');
     for (let voter = 0; voter < 5 && has('handover'); voter++) {
       const name = page().match(/Hand it to(\w+(?: \w+)*)/)?.[1] ?? '';

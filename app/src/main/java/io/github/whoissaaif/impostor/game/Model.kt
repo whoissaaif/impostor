@@ -39,10 +39,12 @@ data class SecretWord(
 )
 
 /**
- * Everything chosen on the setup screen. Settings outlive a round: the same
- * instance is reused when the table plays again.
+ * Everything chosen before a deal: the table from the game, the rest from the
+ * house rules. Settings outlive a round: the same instance is reused when the
+ * table plays again.
  *
- * Timer fields are null when the toggle is off.
+ * [lapTimerSeconds] is not optional, because nothing else ends a clue lap. The
+ * discussion timer still is.
  */
 data class GameSettings(
     val playerNames: List<String>,
@@ -50,7 +52,7 @@ data class GameSettings(
     val clueLaps: Int = 2,
     val hintsForImpostors: Boolean = true,
     val impostorsKnowEachOther: Boolean = false,
-    val clueTurnTimerSeconds: Int? = null,
+    val lapTimerSeconds: Int = DEFAULT_LAP_TIMER,
     val discussionTimerSeconds: Int? = null,
     val categories: Set<String> = setOf("animals", "food", "objects"),
 ) {
@@ -77,7 +79,7 @@ data class GameSettings(
         }
         if (clueLaps !in MIN_LAPS..MAX_LAPS) add("Clue laps must be $MIN_LAPS to $MAX_LAPS")
         if (categories.isEmpty()) add("Pick at least one category")
-        clueTurnTimerSeconds?.let { if (it !in 5..120) add("Clue timer must be 5 to 120 seconds") }
+        if (lapTimerSeconds !in LAP_TIMER_CHOICES) add("Pick a lap length")
         discussionTimerSeconds?.let { if (it !in 15..600) add("Discussion timer must be 15 to 600 seconds") }
     }
 
@@ -89,5 +91,16 @@ data class GameSettings(
         const val PLAYERS_PER_IMPOSTOR = 3
         const val MIN_LAPS = 1
         const val MAX_LAPS = 3
+
+        /**
+         * How long a clue lap runs, in seconds: three, five or ten minutes.
+         *
+         * A lap is timed as a whole rather than per speaker. Timing each turn
+         * meant a countdown restarting under whoever happened to be talking,
+         * which reads as pressure on that player rather than pace for the
+         * table, and it needed the app to know whose turn it was.
+         */
+        val LAP_TIMER_CHOICES = listOf(180, 300, 600)
+        const val DEFAULT_LAP_TIMER = 300
     }
 }

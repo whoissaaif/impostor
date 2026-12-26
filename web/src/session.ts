@@ -1,4 +1,6 @@
 import {
+  DEFAULT_LAP_TIMER,
+  LAP_TIMER_CHOICES,
   MAX_LAPS,
   MAX_PLAYERS,
   MIN_LAPS,
@@ -23,7 +25,8 @@ export interface HouseRules {
   clueLaps: number;
   hintsForImpostors: boolean;
   impostorsKnowEachOther: boolean;
-  clueTurnTimerSeconds: number | null;
+  /** Not optional: nothing else ends a clue lap. */
+  lapTimerSeconds: number;
   discussionTimerSeconds: number | null;
   categories: string[];
 }
@@ -119,7 +122,7 @@ export const defaultRules = (): HouseRules => ({
   clueLaps: 2,
   hintsForImpostors: true,
   impostorsKnowEachOther: false,
-  clueTurnTimerSeconds: null,
+  lapTimerSeconds: DEFAULT_LAP_TIMER,
   discussionTimerSeconds: null,
   categories: [...categories],
 });
@@ -136,7 +139,7 @@ export function settingsFor(rules: HouseRules, game: SavedGame | null): GameSett
     clueLaps: rules.clueLaps,
     hintsForImpostors: rules.hintsForImpostors,
     impostorsKnowEachOther: rules.impostorsKnowEachOther,
-    clueTurnTimerSeconds: rules.clueTurnTimerSeconds,
+    lapTimerSeconds: rules.lapTimerSeconds,
     discussionTimerSeconds: rules.discussionTimerSeconds,
     categories: [...rules.categories],
   };
@@ -220,7 +223,9 @@ function repairRules(raw: Partial<HouseRules> | undefined, packs: readonly WordP
     clueLaps: clamp(Math.round(Number(raw.clueLaps) || 2), MIN_LAPS, MAX_LAPS),
     hintsForImpostors: raw.hintsForImpostors !== false,
     impostorsKnowEachOther: raw.impostorsKnowEachOther === true,
-    clueTurnTimerSeconds: timer(raw.clueTurnTimerSeconds, 5, 60),
+    lapTimerSeconds: (LAP_TIMER_CHOICES as readonly number[]).includes(Number(raw.lapTimerSeconds))
+      ? Number(raw.lapTimerSeconds)
+      : DEFAULT_LAP_TIMER,
     discussionTimerSeconds: timer(raw.discussionTimerSeconds, 30, 300),
     categories: known.length > 0 ? known : [...categories],
   };
@@ -293,7 +298,10 @@ function migrate(stored: Partial<StoredV1>, now: number): Partial<Stored> {
       clueLaps: Number(old.clueLaps) || 2,
       hintsForImpostors: old.hintsForImpostors !== false,
       impostorsKnowEachOther: old.impostorsKnowEachOther === true,
-      clueTurnTimerSeconds: old.clueTurnTimerSeconds ?? null,
+      // clueTurnTimerSeconds is deliberately dropped rather than carried
+      // across: 15 seconds meant one speaker's turn and would make a
+      // five-minute lap start already expired. The default takes over.
+      lapTimerSeconds: DEFAULT_LAP_TIMER,
       discussionTimerSeconds: old.discussionTimerSeconds ?? null,
       categories: Array.isArray(old.categories) ? old.categories : [...categories],
     },

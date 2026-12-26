@@ -13,17 +13,21 @@ sealed interface Phase {
     data class Reveal(val seenPlayerIds: Set<Int>) : Phase
 
     /**
-     * One word each, spoken aloud. The app conducts and records nothing,
-     * because the clues are never typed.
+     * One word each, spoken aloud, for as long as the lap timer runs.
+     *
+     * The app conducts and records nothing, because the clues are never typed.
+     * It does not even track whose turn it is: a lap is timed as a whole and
+     * the table passes the phone among themselves, so the only thing the app
+     * has to say is who begins.
      *
      * @param lap 1-based, counts up to [GameSettings.clueLaps]. A tie-break lap
      *   keeps the lap it interrupted and sets [tieBreak] instead, so it never
      *   inflates the count shown to the table.
-     * @param turnIndex 0-based position in [RoundState.speakingOrder].
+     * @param starterId who is told to speak first. Somebody has to begin, and
+     *   naming them is what stops a lap opening in silence.
      */
     data class Clue(
         val lap: Int,
-        val turnIndex: Int,
         val starterId: Int,
         val tieBreak: Boolean = false,
     ) : Phase
@@ -102,7 +106,14 @@ data class RoundState(
     val wrongVotesRemaining: Int get() =
         if (aliveImpostors == 0) 0 else (aliveInnocents - aliveImpostors)
 
-    /** Living players in turn order, starting from whoever the app named. */
+    /**
+     * Living players in turn order, starting from whoever the app named.
+     *
+     * A suggestion, not a schedule: the app does not track whose turn it is, so
+     * this is the order the table is shown and nothing checks that they keep to
+     * it. It still has to be derived rather than stored, because a round that
+     * eliminates somebody changes who is in it.
+     */
     val speakingOrder: List<Player>
         get() {
             val clue = phase as? Phase.Clue ?: return alive
@@ -110,10 +121,6 @@ data class RoundState(
             val start = living.indexOfFirst { it.id == clue.starterId }.coerceAtLeast(0)
             return List(living.size) { living[(start + it) % living.size] }
         }
-
-    /** Whose turn it is to speak, or null outside a clue lap. */
-    val currentSpeaker: Player?
-        get() = (phase as? Phase.Clue)?.let { speakingOrder.getOrNull(it.turnIndex) }
 
     fun player(id: Int): Player = players.first { it.id == id }
 

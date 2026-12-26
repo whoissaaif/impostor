@@ -12,8 +12,8 @@ import {
 import {
   IMPOSTOR_WIN_POINTS,
   INNOCENT_WIN_POINTS,
-  advanceSpeaker,
   awardPoints,
+  endLap,
   castBallot,
   closeVote,
   deal,
@@ -60,7 +60,7 @@ const settings = (over: Partial<GameSettings> = {}): GameSettings => ({
   clueLaps: 2,
   hintsForImpostors: true,
   impostorsKnowEachOther: false,
-  clueTurnTimerSeconds: null,
+  lapTimerSeconds: 300,
   discussionTimerSeconds: null,
   categories: ['animals'],
   ...over,
@@ -164,19 +164,26 @@ describe('the reveal and the clue laps', () => {
     state = markSeen(state, 1, seeded(5));
     expect(state.phase.kind).toBe('reveal');
     state = markSeen(state, 2, seeded(5));
-    expect(state.phase).toMatchObject({ kind: 'clue', lap: 1, turnIndex: 0, tieBreak: false });
+    expect(state.phase).toMatchObject({ kind: 'clue', lap: 1, tieBreak: false });
   });
 
-  it('runs out of turns, then laps, then sends the table to argue', () => {
+  it('runs out of laps, then sends the table to argue', () => {
     let state = startClueCycle(stateWith({ impostorIds: [0] }), seeded(11));
-    for (let i = 0; i < 5; i++) {
-      state = advanceSpeaker(state, seeded(11));
-      expect(state.phase).toMatchObject({ kind: 'clue', lap: 1 });
-    }
-    state = advanceSpeaker(state, seeded(11));
-    expect(state.phase).toMatchObject({ kind: 'clue', lap: 2, turnIndex: 0 });
-    for (let i = 0; i < 6; i++) state = advanceSpeaker(state, seeded(11));
+    expect(state.phase).toMatchObject({ kind: 'clue', lap: 1 });
+    state = endLap(state, seeded(11));
+    expect(state.phase).toMatchObject({ kind: 'clue', lap: 2 });
+    state = endLap(state, seeded(11));
     expect(state.phase.kind).toBe('discussion');
+  });
+
+  it('names a starter on every lap, so none opens in silence', () => {
+    let state = startClueCycle(stateWith({ impostorIds: [0] }), seeded(7));
+    for (let i = 0; i < 2; i++) {
+      const phase = state.phase;
+      if (phase.kind !== 'clue') break;
+      expect(alive(state).map((p) => p.id)).toContain(phase.starterId);
+      state = endLap(state, seeded(7));
+    }
   });
 
   it('starts the order with whoever the app named', () => {
@@ -236,7 +243,7 @@ describe('deadlock', () => {
 
     state = startTieBreakLap(state, seeded(2));
     expect(state.phase).toMatchObject({ kind: 'clue', tieBreak: true });
-    for (let i = 0; i < 3; i++) state = advanceSpeaker(state, seeded(2));
+    state = endLap(state, seeded(2));
     expect(state.phase.kind).toBe('vote');
 
     state = castBallot(state, 0, 1);
@@ -309,7 +316,6 @@ describe('resolution', () => {
     expect(resolveElimination(state, seeded(13)).phase).toMatchObject({
       kind: 'clue',
       lap: 1,
-      turnIndex: 0,
       tieBreak: false,
     });
   });

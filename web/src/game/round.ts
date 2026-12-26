@@ -12,10 +12,17 @@ import type { EndReason, GameSettings, Player, Role, SecretWord, Winner } from '
 export type Phase =
   | { readonly kind: 'reveal'; readonly seenPlayerIds: ReadonlySet<number> }
   | {
+      /**
+       * One word each, spoken aloud, for as long as the lap timer runs.
+       *
+       * The app does not track whose turn it is: a lap is timed as a whole and
+       * the table passes the device among themselves, so the only thing it has
+       * to say is who begins.
+       */
       readonly kind: 'clue';
       /** 1-based. A tie-break lap keeps the lap it interrupted and sets tieBreak. */
       readonly lap: number;
-      readonly turnIndex: number;
+      /** Who is told to speak first, which is what stops a lap opening in silence. */
       readonly starterId: number;
       readonly tieBreak: boolean;
     }
@@ -101,12 +108,6 @@ export function speakingOrder(s: RoundState): Player[] {
   );
   // Index is taken modulo the length, so each lookup is in range.
   return living.map((_, i) => living[(start + i) % living.length]!);
-}
-
-export function currentSpeaker(s: RoundState): Player | null {
-  const phase = s.phase;
-  if (phase.kind !== 'clue') return null;
-  return speakingOrder(s)[phase.turnIndex] ?? null;
 }
 
 /** The secret word for an innocent; null for an impostor, who gets a hint instead. */

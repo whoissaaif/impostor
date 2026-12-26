@@ -1,5 +1,6 @@
 import './style.css';
 import {
+  LAP_TIMER_CHOICES,
   MAX_LAPS,
   MAX_PLAYERS,
   MIN_LAPS,
@@ -7,11 +8,11 @@ import {
   validate,
 } from './game/model';
 import {
-  advanceSpeaker,
   awardPoints,
   castBallot,
   closeVote,
   deal,
+  endLap,
   markSeen,
   openVote,
   resolveElimination,
@@ -94,8 +95,8 @@ function secondsLeft(round: RoundState | null): number | null {
   let total: number | null = null;
   let key = '';
   if (round && phase?.kind === 'clue') {
-    total = round.settings.clueTurnTimerSeconds;
-    key = `clue:${phase.lap}:${phase.turnIndex}:${phase.tieBreak}`;
+    total = round.settings.lapTimerSeconds;
+    key = `clue:${phase.lap}:${phase.tieBreak}:${round.votesHeld}`;
   } else if (round && phase?.kind === 'discussion') {
     total = round.settings.discussionTimerSeconds;
     key = `talk:${round.votesHeld}`;
@@ -152,7 +153,7 @@ function render(): void {
             : revealCardScreen(round, session.openCardId);
         break;
       case 'clue':
-        html = clueScreen(round, phase, seconds);
+        html = clueScreen(round, phase, seconds ?? 0);
         break;
       case 'discussion':
         html = discussionScreen(round, seconds);
@@ -419,20 +420,15 @@ function handle(action: string, arg: string | undefined): void {
       return patchRules({ hintsForImpostors: !rules.hintsForImpostors });
     case 'partners':
       return patchRules({ impostorsKnowEachOther: !rules.impostorsKnowEachOther });
-    case 'clue-timer':
-      return patchRules({ clueTurnTimerSeconds: rules.clueTurnTimerSeconds === null ? 15 : null });
     case 'talk-timer':
       return patchRules({ discussionTimerSeconds: rules.discussionTimerSeconds === null ? 90 : null });
-    case 'clue-seconds-up':
-    case 'clue-seconds-down':
-      return patchRules({
-        clueTurnTimerSeconds: step(
-          rules.clueTurnTimerSeconds ?? 15,
-          action.endsWith('up') ? 5 : -5,
-          5,
-          60,
-        ),
-      });
+    case 'lap-timer': {
+      // Anything outside the three choices is refused rather than coerced: a
+      // clamped value would be a lap length nobody picked.
+      const picked = Number(arg);
+      if (!(LAP_TIMER_CHOICES as readonly number[]).includes(picked)) return;
+      return patchRules({ lapTimerSeconds: picked });
+    }
     case 'talk-seconds-up':
     case 'talk-seconds-down':
       return patchRules({
@@ -566,8 +562,8 @@ function handle(action: string, arg: string | undefined): void {
       session.openCardId = null;
       return advance(markSeen(round, id));
     }
-    case 'next-speaker':
-      return advance(advanceSpeaker(round));
+    case 'end-lap':
+      return advance(endLap(round));
     case 'open-vote':
       return advance(openVote(round));
     case 'handover':
@@ -687,12 +683,21 @@ app.addEventListener('input', (event) => {
   }
 });
 
-// One ticker for both countdowns; it only redraws while a clock is running.
+/**
+ * One ticker for both countdowns.
+ *
+ * The lap timer is what ends a clue lap, so running out has to actually end it
+ * rather than merely show zero. The discussion timer is only ever advisory: the
+ * table votes when it decides to.
+ */
 window.setInterval(() => {
-  const phase = session.round?.phase.kind;
-  if (phase !== 'clue' && phase !== 'discussion') return;
-  const left = secondsLeft(session.round);
-  if (left !== null && left > 0) render();
+  const round = session.round;
+  const phase = round?.phase.kind;
+  if (!round || session.leaving || (phase !== 'clue' && phase !== 'discussion')) return;
+  const left = secondsLeft(round);
+  if (left === null) return;
+  if (left > 0) return render();
+  if (phase === 'clue') return advance(endLap(round));
 }, 500);
 
 render();
