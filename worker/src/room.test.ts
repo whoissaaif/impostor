@@ -56,6 +56,13 @@ class FakeSock implements Sock {
     return null;
   }
 
+  /** The device token the room issued, which a reconnect sends back. */
+  get tokenGiven(): string {
+    const seated = this.last('joined');
+    if (!seated) throw new Error(`Never seated. Got: ${JSON.stringify(this.sent)}`);
+    return seated.token;
+  }
+
   view(): RoomView {
     const frame = this.last('room');
     if (!frame) throw new Error(`No room frame. Got: ${JSON.stringify(this.sent)}`);
@@ -140,10 +147,19 @@ class Harness {
     return sock;
   }
 
-  /** Opens a socket and joins as a fresh member. Returns the socket. */
-  join(name: string): FakeSock {
+  /**
+   * Opens a socket and joins. Returns the socket.
+   *
+   * With a token, it is the same device coming back; without one, a new person.
+   */
+  join(name: string, token?: string): FakeSock {
     const sock = this.open();
-    this.send(sock, { t: 'join', code: 'ABCD', name });
+    this.send(sock, {
+      t: 'join',
+      code: 'ABCD',
+      name,
+      ...(token === undefined ? {} : { token }),
+    });
     return sock;
   }
 
@@ -402,6 +418,39 @@ describe('the host', () => {
     h.send(a, { t: 'kick', memberId: 2 });
     expect(h.record.members.map((m) => m.name)).toEqual(['Aisha', 'Ben']);
     expect(c.closed).toMatchObject({ code: 4003 });
+  });
+
+  it('makes it stick: the removed player cannot walk straight back in', () => {
+    const a = h.join('Aisha');
+    h.join('Ben');
+    const c = h.join('Carla');
+    const token = c.tokenGiven;
+
+    h.send(a, { t: 'kick', memberId: 2 });
+    expect(h.record.members).toHaveLength(2);
+
+    // The client reconnects by itself within seconds of any drop, which is the
+    // whole point of a held seat. Without something barring them, a removal is
+    // a two-second inconvenience.
+    const back = h.join('Carla', token);
+    expect(back.errors()).toContain('NOT_JOINED');
+    expect(h.record.members).toHaveLength(2);
+  });
+
+  it('bars the device, not the name, so the host can let them back', () => {
+    const a = h.join('Aisha');
+    h.join('Ben');
+    const c = h.join('Carla');
+    h.send(a, { t: 'kick', memberId: 2 });
+
+    // A fresh device token is a fresh person as far as the room knows. That is
+    // deliberate: barring a name would mean a kicked player could never be
+    // forgiven without the host restarting the room, and anybody determined
+    // enough to clear their storage was always going to get back in.
+    const again = h.join('Carla');
+    expect(again.errors()).not.toContain('NOT_JOINED');
+    expect(h.record.members).toHaveLength(3);
+    expect(c.tokenGiven).not.toBe(again.tokenGiven);
   });
 
   it('cannot remove themselves, or a seat that is not there', () => {
@@ -1288,6 +1337,16 @@ describe('the chat, and who may read it', () => {
     return voteOut(socks, innocent.id);
   };
 
+  /**
+   * The lines somebody *said*, with the clues out of the way.
+   *
+   * Clues share the transcript now, and these tests are about who may read
+   * what — a question clue lines do not bear on, because a clue is public by
+   * definition. Filtering keeps each test asserting the thing it was written
+   * to assert instead of counting rows.
+   */
+  const said = (sock: FakeSock) => sock.view().chat.filter((c) => c.clue !== true);
+
   it('carries a line from one member to all of them', () => {
     const socks = ['Aisha', 'Ben', 'Carla'].map((n) => h.ready(n));
     h.send(socks[0]!, { t: 'say', text: 'Waiting on Dan' });
@@ -1307,13 +1366,12 @@ describe('the chat, and who may read it', () => {
     const ghost = ghosted(socks);
     h.send(ghost, { t: 'say', text: 'Ben is the impostor' });
 
-    const theirs = ghost.view().chat;
-    expect(theirs).toMatchObject([{ channel: 'ghost', text: 'Ben is the impostor' }]);
+    expect(said(ghost)).toMatchObject([{ channel: 'ghost', text: 'Ben is the impostor' }]);
     // The point of the whole design: the line is not in a living player's
     // frame at all, so there is nothing on their device to go looking for.
     for (const s of socks) {
       if (s === ghost) continue;
-      expect(s.view().chat).toEqual([]);
+      expect(said(s)).toEqual([]);
       expect(JSON.stringify(s.view())).not.toContain('Ben is the impostor');
     }
   });
@@ -1326,7 +1384,7 @@ describe('the chat, and who may read it', () => {
     // during one, so wait for the discussion before anybody says anything.
     while (h.record.round?.phase.kind === 'clue') ringLap();
     h.send(living, { t: 'say', text: 'Nobody say anything' });
-    expect(ghost.view().chat).toMatchObject([{ channel: 'table' }]);
+    expect(said(ghost)).toMatchObject([{ channel: 'table' }]);
   });
 
   it('decides the channel itself, and ignores a sender who claims one', () => {
@@ -1335,7 +1393,7 @@ describe('the chat, and who may read it', () => {
     // A dead player posting to the living would hand the table back the one
     // thing elimination takes away.
     h.send(ghost, { t: 'say', text: 'Still here', channel: 'table' } as never);
-    expect(ghost.view().chat[0]).toMatchObject({ channel: 'ghost' });
+    expect(said(ghost)[0]).toMatchObject({ channel: 'ghost' });
   });
 
   it('keeps nothing from an empty line', () => {
@@ -1358,13 +1416,70 @@ describe('the chat, and who may read it', () => {
     expect(phaseNow()).toBe('finalGuess');
 
     h.send(caught, { t: 'say', text: 'Elephant?' });
-    expect(caught.view().chat).toMatchObject([{ channel: 'impostor' }]);
+    expect(said(caught)).toMatchObject([{ channel: 'impostor' }]);
     // The one word the innocents must not read is the one being agreed on.
     for (const s of socks) {
       if (s === caught) continue;
-      expect(s.view().chat).toEqual([]);
+      expect(said(s)).toEqual([]);
       expect(JSON.stringify(s.view())).not.toContain('Elephant?');
     }
+  });
+});
+
+describe('a clue is part of the conversation', () => {
+  /**
+   * Reported from a real game: "clues sent aren't showing up on the chat".
+   *
+   * They were not. A typed lap filled its own list and the chat stayed empty
+   * beside it, so the lap happened in one place and the argument about it in
+   * another — two transcripts of one conversation, with the quiet one being
+   * the half nobody was looking at.
+   */
+  /** Whoever the queue is on, which is not the same as seat order. */
+  const onDeck = (socks: FakeSock[]): FakeSock => {
+    const seat = socks[0]!.view().round!.speaking!;
+    return socks.find((x) => x.token === h.record.seats[seat])!;
+  };
+
+  it('lands in the chat as well as the log', () => {
+    const socks = clueing();
+    h.send(onDeck(socks), { t: 'clue', text: 'Trunk' });
+
+    for (const s of socks) {
+      expect(s.view().chat).toMatchObject([{ text: 'Trunk', channel: 'table', clue: true }]);
+    }
+  });
+
+  it('reaches a ghost too, because a clue is never private', () => {
+    const socks = clueing();
+    h.send(onDeck(socks), { t: 'clue', text: 'Trunk' });
+    // Said on the table channel on purpose. A clue filtered by who is alive
+    // would be the one thing in this room that must never be hidden, hidden.
+    expect(h.record.chat.every((c) => c.channel === 'table')).toBe(true);
+  });
+
+  it('records a forfeited turn as a line of its own', () => {
+    const socks = clueing();
+    const before = h.record.turn;
+    ring(); // the turn's thirty seconds, unanswered
+    expect(h.record.turn).not.toBe(before);
+    // Saying nothing is information, and the transcript is where the table
+    // looks for it.
+    expect(h.record.chat.at(-1)).toMatchObject({ text: '', clue: true });
+    expect(socks[0]!.view().chat.at(-1)).toMatchObject({ text: '', clue: true });
+  });
+
+  it('is marked, because the same word typed in the argument is not a move', () => {
+    const socks = clueing();
+    while (h.record.round?.phase.kind === 'clue') ringLap();
+    h.send(socks[1]!, { t: 'say', text: 'Trunk' });
+    const lines = socks[0]!.view().chat;
+    expect(lines.filter((c) => c.clue === true).length).toBeGreaterThan(0);
+    // Same word, same channel, same speaker — and not a move. The marker is
+    // the only thing telling the two apart, which is why it is on the line
+    // rather than worked out from when it arrived.
+    expect(lines.at(-1)!.text).toBe('Trunk');
+    expect(lines.at(-1)!.clue).toBeUndefined();
   });
 });
 
@@ -1381,7 +1496,7 @@ describe('when the table may talk', () => {
     while (h.record.round?.phase.kind === 'clue') ringLap();
     expect(phaseNow()).toBe('discussion');
     h.send(socks[1]!, { t: 'say', text: 'I reckon it is Ben' });
-    expect(socks[0]!.view().chat).toHaveLength(1);
+    expect(socks[0]!.view().chat.filter((c) => c.clue !== true)).toHaveLength(1);
   });
 });
 

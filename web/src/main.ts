@@ -318,7 +318,7 @@ function onlineHtml(game: Play): string {
     !lap || ghost,
     ghost ? '' : 'The table is quiet until the lap is over.',
   );
-  if (whole === null) return lobbyScreen(room) + chat;
+  if (whole === null) return lobbyScreen(room, draft.kicking) + chat;
   // The clock runs here, not in the room: what arrived was how long was left
   // when the room last spoke, and the screens want how long is left now.
   const v = { ...whole, secondsLeft: game.countdown() };
@@ -818,8 +818,16 @@ function handleOnline(game: Play, action: string, arg: string | undefined): bool
     case 'resolve':
     case 'count':
       return true;
+    // Two taps. `kick` arms the row by name, and only `kick-yes` sends — see
+    // `Draft.kicking` for why a name and not the seat the button sits on.
     case 'kick':
-      if (!Number.isNaN(seat)) game.send({ t: 'kick', memberId: seat });
+      game.arm(arg ?? null);
+      return true;
+    case 'kick-no':
+      game.arm(null);
+      return true;
+    case 'kick-yes':
+      game.confirmKick();
       return true;
     default:
       // Anything else is a local-only action and has no business here.

@@ -78,6 +78,8 @@ export const MAX_SAID = 240;
  * is a window rather than a log. Oldest lines fall off the top.
  */
 export const MAX_CHAT = 200;
+/** How many removals a room remembers. Beyond this the oldest is forgiven. */
+const MAX_BANNED = 20;
 
 /**
  * How long a seat is held for somebody who has gone quiet.
@@ -195,6 +197,19 @@ export interface RoomRecord {
    */
   readonly clues: readonly ClueEntry[];
   /**
+   * Device tokens the host has removed, so a removal lasts longer than the
+   * socket it closed.
+   *
+   * The client reconnects within seconds of any drop — that is the whole point
+   * of a held seat — so closing the socket on its own makes a kick a two-second
+   * inconvenience. Tokens rather than names, because barring a name would mean
+   * a removed player could never be let back without restarting the room, and
+   * anybody willing to clear their browser storage was getting back in either
+   * way. This stops the accident and the sulk, not a determined friend, which
+   * is the right amount of door for a party game.
+   */
+  readonly banned: readonly string[];
+  /**
    * How far round the current lap has got: an index into the speaking order.
    *
    * Reset to zero whenever the lap changes, which includes a tie-break lap.
@@ -248,6 +263,7 @@ export function restore(record: RoomRecord): RoomRecord {
     lastResult: record.lastResult ?? null,
     usedWords: record.usedWords ?? [],
     clues: record.clues ?? [],
+    banned: record.banned ?? [],
     turn: record.turn ?? 0,
     chat: record.chat ?? [],
     saidCount: record.saidCount ?? 0,
@@ -272,6 +288,7 @@ export const blankRoom = (code: string, now: number): RoomRecord => ({
   lastResult: null,
   usedWords: [],
   clues: [],
+  banned: [],
   turn: 0,
   chat: [],
   saidCount: 0,
@@ -656,6 +673,12 @@ export class Room {
 
   private join(sock: Sock, typedName: string, token?: string): void {
     const name = cleanName(typedName);
+    // Before anything else, because a removed player is no longer a member and
+    // would otherwise fall through to the fresh-join path and simply be seated
+    // again — which is what made the first version of the kick useless.
+    if (token !== undefined && this.record.banned.includes(token)) {
+      return this.fail(sock, 'NOT_JOINED', 'The host removed you from this room');
+    }
     const known = token === undefined ? null : this.memberOf(token);
 
     // A reconnect: same token, same seat, same everything. The name is taken
@@ -739,6 +762,10 @@ export class Room {
     if (target === undefined) return this.fail(sock, 'BAD_FRAME', 'No such member');
     if (target.token === by) return this.fail(sock, 'BAD_FRAME', 'The host cannot kick themselves');
     this.remove(target.token);
+    // Capped, because this is the one list in the record nothing ever prunes
+    // and a room lives for weeks. The oldest ban is the one most likely to be
+    // forgiven anyway.
+    this.write({ banned: [...this.record.banned, target.token].slice(-MAX_BANNED) });
     for (const s of this.port.sockets()) {
       if (s.token === target.token) {
         s.token = null;
@@ -951,11 +978,31 @@ export class Room {
     if (round.phase.kind !== 'clue') return;
     const clues = [...this.record.clues, { lap: round.phase.lap, playerId: speaker, text }];
     const turn = this.record.turn + 1;
+    // The clue goes into the chat as well as the log, because a typed lap and
+    // the argument after it are one conversation and were being shown as two.
+    // On the `table` channel, so a clue is never hidden from anybody — the one
+    // thing a clue must never be is private. Marked, because the same word
+    // typed in the argument is not a move.
+    const id = this.record.saidCount + 1;
+    const said = {
+      chat: [
+        ...this.record.chat,
+        {
+          id,
+          playerId: speaker,
+          name: round.players[speaker]?.name ?? '?',
+          text,
+          channel: 'table' as const,
+          clue: true,
+        },
+      ].slice(-MAX_CHAT),
+      saidCount: id,
+    };
     if (turn < this.orderOf(round).length) {
-      this.writeRound(round, { clues, turn });
+      this.writeRound(round, { clues, turn, ...said });
     } else {
       // The lap is over, and only now does the engine hear about it.
-      this.writeRound(endLap(round, this.port.random), { clues, turn: 0 });
+      this.writeRound(endLap(round, this.port.random), { clues, turn: 0, ...said });
     }
     this.publish();
   }

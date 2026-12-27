@@ -265,7 +265,14 @@ export function connect(options: ConnectionOptions): Connection {
         return;
       case 'error':
         options.onError(msg.code, msg.detail);
-        if (FATAL.has(msg.code)) {
+        // `NOT_JOINED` means two different things depending on when it arrives.
+        // Answering an intent, it is a seat that went away and the reconnect
+        // will sort it out. Answering our own `join`, it is the room saying no
+        // — the host removed us — and retrying for ever would mean a kicked
+        // player watching the same refusal scroll past until they closed the
+        // tab. The token is deliberately *not* cleared: clearing it would make
+        // a reload a way back in, which is the whole thing a removal is for.
+        if (FATAL.has(msg.code) || (!seated && msg.code === 'NOT_JOINED')) {
           // A name already taken is not worth retrying with the same name, and
           // a room that does not exist will not start existing.
           if (msg.code === 'NAME_TAKEN' || msg.code === 'BAD_NAME') {

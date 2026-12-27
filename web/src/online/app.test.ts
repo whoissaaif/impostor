@@ -523,10 +523,17 @@ describe('typing a clue', () => {
     expect(sock().intents.at(-1)).toMatchObject({ t: 'clue', text: 'Trunk' });
   });
 
-  it('shows the log to everybody, blanks included', async () => {
+  it('shows the lap in the chat as it happens, blanks included', async () => {
     await intoLobby();
     sock().room({
       roundNumber: 1,
+      // As the room sends it: a clue lands in the transcript and in the log.
+      // The lap screen shows the transcript, because a lap and the argument
+      // after it are one conversation and were being drawn as two lists.
+      chat: [
+        { id: 1, playerId: 0, name: 'Aisha', text: 'Trunk', channel: 'table', clue: true },
+        { id: 2, playerId: 1, name: 'Ben', text: '', channel: 'table', clue: true },
+      ],
       round: lap({
         speaking: 2,
         clues: [
@@ -538,6 +545,24 @@ describe('typing a clue', () => {
     expect(page()).toContain('Trunk');
     // Saying nothing is information, and hiding it would reward a dead phone.
     expect(page()).toContain('said nothing');
+    // One list, not two: the log would be a second copy of the same lap.
+    expect(page()).not.toContain('Clues so far');
+  });
+
+  it('still keeps a clean list of the lap for the argument afterwards', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: lap({
+        phase: { kind: 'discussion' },
+        speaking: null,
+        secondsLeft: 120,
+        clues: [{ lap: 1, playerId: 0, text: 'Trunk' }],
+      } as never),
+    });
+    // Here it earns its place: the chat is about to fill with accusations and
+    // scrolling back through them for who said what is the thing nobody does.
+    expect(page()).toContain('Clues so far');
   });
 });
 
@@ -720,5 +745,72 @@ describe('following an invite', () => {
   it('takes the code out of the address bar once it is read', async () => {
     await bootAt('?room=WXYZ');
     expect(location.search).toBe('');
+  });
+});
+
+describe('removing somebody from the room', () => {
+  it('offers the host a control on every row but their own', async () => {
+    await intoLobby();
+    // Two taps, and the first one only arms it: the rows are small, the phone
+    // is being passed round a noisy room, and this cannot be undone from here.
+    expect(all('kick').map((el) => el.dataset['arg'])).toEqual(['Ben']);
+    expect(has('kick-yes')).toBe(false);
+  });
+
+  it('offers nobody else one, because the room would refuse it anyway', async () => {
+    await intoLobby({
+      you: { id: 1, name: 'Ben', isHost: false, ready: false },
+    });
+    expect(all('kick')).toHaveLength(0);
+  });
+
+  it('asks before it does it, and takes no for an answer', async () => {
+    await intoLobby();
+    click('kick');
+    expect(page()).toContain('Remove');
+    expect(sock().intents.some((i) => i.t === 'kick')).toBe(false);
+
+    click('kick-no');
+    expect(has('kick-yes')).toBe(false);
+    expect(sock().intents.some((i) => i.t === 'kick')).toBe(false);
+  });
+
+  it('sends the seat of whoever was armed, on the second tap', async () => {
+    await intoLobby();
+    click('kick');
+    click('kick-yes');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'kick', memberId: 1 });
+  });
+
+  /**
+   * The reason the armed player is held by name rather than by seat.
+   *
+   * Member ids are indexes into the roster and the roster closes up when
+   * somebody leaves. Arm on Ben at id 1, let a frame arrive with Ben gone, and
+   * an id would now point at Carla — who the host never looked at.
+   */
+  it('does not remove a stranger when the roster shifts between the two taps', async () => {
+    await intoLobby({
+      members: [
+        { id: 0, name: 'Aisha', connected: true, ready: false, isHost: true },
+        { id: 1, name: 'Ben', connected: true, ready: true, isHost: false },
+        { id: 2, name: 'Carla', connected: true, ready: true, isHost: false },
+      ],
+    });
+    click('kick'); // arms Ben, who is id 1
+
+    // Ben leaves of his own accord. Carla is id 1 now.
+    sock().room({
+      members: [
+        { id: 0, name: 'Aisha', connected: true, ready: false, isHost: true },
+        { id: 1, name: 'Carla', connected: true, ready: true, isHost: false },
+      ],
+    });
+    // Better than refusing on the second tap: there is no second tap to make.
+    // The armed row simply is not there any more, so the host is looking at
+    // Carla's ordinary row rather than at a confirm button over her name.
+    expect(has('kick-yes')).toBe(false);
+    expect(all('kick').map((el) => el.dataset['arg'])).toEqual(['Carla']);
+    expect(sock().intents.some((i) => i.t === 'kick')).toBe(false);
   });
 });

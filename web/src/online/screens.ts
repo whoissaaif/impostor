@@ -79,16 +79,31 @@ export function joinScreen(name: string, code: string, error: string | null): st
 }
 
 /** One row of the roster: who is here, who is ready, who stepped out. */
-function memberRow(m: MemberEntry, you: number): string {
+function memberRow(m: MemberEntry, you: number, host: boolean, armed: string | null): string {
   const tags = [
     m.isHost ? '<span class="chip accent">Host</span>' : '',
     m.id === you ? '<span class="chip">You</span>' : '',
     m.connected ? '' : '<span class="chip warn">Away</span>',
   ].join('');
+  // Only the host, and never on their own row: the room refuses both anyway,
+  // so a button for either would be a promise it would not keep.
+  const removable = host && m.id !== you;
+  if (removable && armed === m.name) {
+    return `<div class="arming">
+      <span class="grow">${esc(m.name)}</span>
+      <button class="chip danger" ${act('kick-yes')}>Remove</button>
+      <button class="chip" ${act('kick-no')}>Keep</button>
+    </div>`;
+  }
   return `<div class="${m.connected ? '' : 'dim'}">
     <span class="grow">${esc(m.name)}</span>
     ${tags}
-    <span class="pts">${m.ready ? '&check;' : '&hellip;'}</span>
+    ${
+      removable
+        ? `<button class="chip ghost drop" ${act('kick', m.name)}
+             aria-label="Remove ${esc(m.name)} from the room">&times;</button>`
+        : `<span class="pts">${m.ready ? '&check;' : '&hellip;'}</span>`
+    }
   </div>`;
 }
 
@@ -100,8 +115,10 @@ function memberRow(m: MemberEntry, you: number): string {
  * `problems` comes straight from the engine's own `validate()`, so the lobby
  * cannot disagree with the rules about why a round will not start.
  */
-export function lobbyScreen(v: RoomView): string {
-  const rows = v.members.map((m) => memberRow(m, v.you.id)).join('');
+export function lobbyScreen(v: RoomView, armed: string | null = null): string {
+  const rows = v.members
+    .map((m) => memberRow(m, v.you.id, v.you.isHost, armed))
+    .join('');
   const blocked = v.problems.length > 0;
   const last = v.lastResult;
   return `
@@ -334,7 +351,6 @@ export function typedClueScreen(v: PlayerView, phase: ClueTurn): string {
              v.you.alive ? 'Your turn is coming.' : 'You are out, but you can still watch.'
            }</p>`
     }
-    ${clueLog(v)}
     <p class="label">This lap</p>
     <div class="card list queue">${queue}</div>`;
 }
@@ -372,10 +388,20 @@ export function chatPanel(v: RoomView, open: boolean, shut = ''): string {
           ? '<span class="chip tiny">ghost</span>'
           : c.channel === 'impostor'
             ? '<span class="chip tiny">impostors</span>'
-            : '';
-      return `<div class="said-row${c.name === mine ? ' me' : ''}">
+            : c.clue === true
+              ? '<span class="chip tiny accent">clue</span>'
+              : '';
+      // A forfeited turn is a line too. Saying nothing is information — it is
+      // what the table will hold against you — so it is shown, not skipped.
+      const what =
+        c.clue === true && c.text === ''
+          ? '<span class="what quiet">said nothing</span>'
+          : `<span class="what">${esc(c.text)}</span>`;
+      return `<div class="said-row${c.name === mine ? ' me' : ''}${
+        c.clue === true ? ' clue' : ''
+      }">
         <span class="who">${esc(c.name)}${badge}</span>
-        <span class="what">${esc(c.text)}</span></div>`;
+        ${what}</div>`;
     })
     .join('');
 

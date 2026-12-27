@@ -130,6 +130,37 @@ b.intend({ t: 'ready', ready: true });
 await settle();
 check('ready is visible to everybody', a.view()?.members?.[1]?.ready === true);
 
+// -------------------------------------------------- removing somebody
+{
+  const room = await makeRoom();
+  const host = await join(room, 'Host');
+  const guest = await join(room, 'Guest');
+  const token = guest.last('joined')?.token;
+  check('the removable guest was seated', !!token);
+
+  guest.intend({ t: 'kick', memberId: 0 });
+  await settle();
+  check('only the host may remove anybody', guest.errors().includes('NOT_HOST'));
+
+  host.intend({ t: 'kick', memberId: 0 });
+  await settle();
+  check('and never themselves', host.errors().includes('BAD_FRAME'));
+
+  host.intend({ t: 'kick', memberId: 1 });
+  await settle(300);
+  check('the roster loses them', (host.view()?.members ?? []).length === 1,
+    JSON.stringify(host.view()?.members?.map((m) => m.name)));
+
+  // The part a unit test cannot see: the socket is really closed, and the real
+  // client really does reconnect within seconds of any drop. Without the bar,
+  // a removal lasts about as long as it takes the phone to notice.
+  const again = await join(room, 'Guest', token);
+  check('and the device cannot walk back in', again.errors().includes('NOT_JOINED'),
+    again.errors().join(','));
+  check('while a fresh device still can, so a host may relent',
+    !(await join(room, 'Guest')).errors().includes('NOT_JOINED'));
+}
+
 a.intend({ t: 'deal' });
 await settle();
 check('a deal that breaks a rule is refused, and says which',
@@ -289,6 +320,15 @@ guest.close();
   check('the next speaker gets a full turn',
     (socks[0].view()?.round?.secondsLeft ?? 0) > 25,
     String(socks[0].view()?.round?.secondsLeft));
+
+  // Reported from a real game: the lap filled its own list and the chat stayed
+  // empty beside it. One conversation, so one transcript.
+  const said = socks[0].view()?.chat ?? [];
+  check('the clue lands in the chat too',
+    said.length === 1 && said[0].text === 'Trunk' && said[0].clue === true,
+    JSON.stringify(said));
+  check('and everybody has it, on the open channel',
+    socks.every((x) => (x.view()?.chat ?? []).some((c) => c.clue === true && c.channel === 'table')));
 
   for (const s of socks) s.intend({ t: 'leave' });
   await settle(300);

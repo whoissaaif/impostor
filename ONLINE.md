@@ -769,6 +769,38 @@ friends does not need it. Declining it once, in writing, is cheaper than
 declining it repeatedly under pressure.
 ---
 
+### Removing somebody, and how far it goes
+
+The host may remove anybody but themselves, from the lobby only — mid-round the
+roster is frozen at the deal and closing a seat would hand somebody else's card
+to whoever shuffled into it. Two taps, because the rows are small and a phone is
+being passed round a noisy room.
+
+The part that is easy to get wrong: closing the socket is not removing anybody.
+The client reconnects within seconds of any drop, which is the whole point of a
+held seat, so a removal that only closes a socket lasts about as long as it
+takes the phone to notice. The device token goes on a list the room keeps, and a
+join carrying a barred token is refused.
+
+Tokens, not names. Barring a name would mean a removed player could never be let
+back without restarting the room, and anybody willing to clear their browser
+storage was getting back in either way. So the door stops the accident and the
+sulk, not a determined friend — which for a party game is the right amount of
+door. The consequence worth stating plainly: a host who removes somebody by
+mistake cannot undo it from the app. That player clears their site data, opens a
+different browser, or the host starts a new room.
+
+### One transcript, not two
+
+A typed lap filled its own list while the chat sat empty beside it: the lap in
+one place and the argument about it in another, which is two transcripts of one
+conversation. Clues now go into the chat as well as the log, on the open channel
+so a clue is never hidden from anybody, and marked — the same word typed during
+the argument is not a move. The separate log stays on the screens *after* the
+lap, where a chatter-free list of who said what is the thing nobody wants to
+scroll back for; the lap screen itself no longer draws it, because during a lap
+the two lists are the same list.
+
 ## 9. Failure is the feature
 
 Pass-the-phone has no concept of a player going away. Online, it is the normal

@@ -28,7 +28,7 @@ import type { EndReason, Role, Winner } from './game/model';
  * where they disagree, and a client drawing a field the room has never heard
  * of fails by crashing rather than by saying so.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 // ------------------------------------------------------------------- phases
 
@@ -178,6 +178,18 @@ export interface ChatEntry {
   readonly name: string;
   readonly text: string;
   readonly channel: Channel;
+  /**
+   * True when this line is a clue rather than something said.
+   *
+   * A typed lap used to live in its own list beside a silent chat, which meant
+   * watching the lap unfold in one place and the argument about it in another.
+   * They are one conversation, so they are one transcript — and a clue is still
+   * marked, because "Trunk" said in turn is a move and "Trunk" said during the
+   * argument is not.
+   *
+   * Optional: a room stored before this existed has lines without it.
+   */
+  readonly clue?: boolean;
 }
 
 export interface TableView {

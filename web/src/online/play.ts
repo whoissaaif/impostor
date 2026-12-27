@@ -43,6 +43,17 @@ export interface Draft {
   readonly cardLooked: boolean;
   readonly cardKept: boolean;
   readonly pickedSuspect: number | null;
+  /**
+   * Who the host has armed a removal for, by name rather than by seat.
+   *
+   * By name because member ids are indexes into the roster and the roster
+   * closes up when somebody leaves: arm on id 2, let a frame arrive with id 1
+   * gone, and the second tap removes a different person entirely. Names are
+   * unique in a room — the join refuses a duplicate — so a name cannot drift
+   * onto somebody else, and if the armed player has gone the confirm simply
+   * finds nobody and does nothing.
+   */
+  readonly kicking: string | null;
 }
 
 export interface OnlineState {
@@ -59,6 +70,7 @@ export const blankDraft = (name = ''): Draft => ({
   cardLooked: false,
   cardKept: false,
   pickedSuspect: null,
+  kicking: null,
 });
 
 /** What `play.ts` needs from the world, so a test can supply all of it. */
@@ -287,6 +299,32 @@ export class Play {
   /** Sends an intent, if there is anywhere to send it. */
   send(intent: Intent): void {
     this.link?.send(intent);
+  }
+
+  /**
+   * Arms a removal, which a second tap confirms.
+   *
+   * Two taps because the rows are small, a phone is being passed around a
+   * noisy room, and removing somebody cannot be undone from here — they have
+   * to be sent the code again. `null` disarms.
+   */
+  arm(name: string | null): void {
+    this.draft = { ...this.draft, kicking: name };
+    this.port.redraw();
+  }
+
+  /**
+   * Removes whoever is armed, and disarms.
+   *
+   * Resolves the name to a seat here rather than storing one, so a roster that
+   * shifted between the two taps cannot send the wrong person out.
+   */
+  confirmKick(): void {
+    const name = this.draft.kicking;
+    this.draft = { ...this.draft, kicking: null };
+    const target = this.room?.members.find((m) => m.name === name);
+    if (target !== undefined) this.send({ t: 'kick', memberId: target.id });
+    this.port.redraw();
   }
 
   /** Picks a suspect without casting: the ballot is confirmed separately. */

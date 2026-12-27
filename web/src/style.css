@@ -607,5 +607,13 @@ input[type='text']:focus-visible {
 .said-row .what { min-width: 0; overflow-wrap: anywhere; }
 .said-row.me .who { opacity: 0.55; }
 .chip.tiny { font-size: 0.65rem; padding: 1px 5px; margin-left: 5px; }
+/* The remove control, quiet until it is wanted. It sits where the ready tick
+   sits so the row does not jump when the host looks at it. */
+.drop { padding: 2px 9px; font-size: 1rem; line-height: 1; opacity: 0.45; }
+.drop:hover, .drop:focus-visible { opacity: 1; }
+/* A clue is a move, not chatter. Weighted so a lap reads as a list even though
+   it is sitting in the same stream as the argument that follows it. */
+.said-row.clue .what { font-weight: 650; }
+.said-row .what.quiet { opacity: 0.5; font-style: italic; font-weight: 400; }
 .chat-send { gap: 8px; }
 .chat-send input[type='text'] { flex: 1; min-width: 0; }
