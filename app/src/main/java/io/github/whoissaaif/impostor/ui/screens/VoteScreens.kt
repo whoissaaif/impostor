@@ -17,21 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.game.RoundEngine
-import io.github.whoissaaif.impostor.game.Role
 import io.github.whoissaaif.impostor.game.RoundState
 import io.github.whoissaaif.impostor.ui.GameViewModel
 import io.github.whoissaaif.impostor.ui.components.ArcadeButton
 import io.github.whoissaaif.impostor.ui.components.ArcadeChip
 import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
-import io.github.whoissaaif.impostor.ui.components.ParityPips
 import io.github.whoissaaif.impostor.ui.components.rememberTableHaptics
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
-import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
@@ -152,15 +149,17 @@ fun TieVoidedScreen(vm: GameViewModel, state: RoundState, phase: Phase.TieVoided
 /**
  * Somebody is out, and their role is shown at once.
  *
- * Revealing the role here is what makes the parity count below it possible: you
- * cannot honestly show how close the impostors are to levelling the table
- * without saying who the impostors were.
+ * A name, whether they were an impostor, and the way on. The standings used to
+ * sit under that — a meter counting the living on each side and a line reading
+ * it back — and both are gone: the arithmetic of how many mistakes are left is
+ * the table's to do, and doing it for them on the screen that has just named
+ * somebody was reading over their shoulder. The button still has to tell the
+ * three cases apart, which is the only place the screen does now.
  */
 @Composable
 fun EliminationScreen(vm: GameViewModel, state: RoundState, phase: Phase.Elimination) {
     val out = state.player(phase.playerId)
     val votes = phase.tally[phase.playerId] ?: 0
-    val slack = state.wrongVotesRemaining
 
     // The verdict lands on a device that has just been put down in the middle
     // of the table for everyone to read, so the tap is for the table rather
@@ -181,35 +180,6 @@ fun EliminationScreen(vm: GameViewModel, state: RoundState, phase: Phase.Elimina
             Text(
                 if (phase.wasImpostor) "was an IMPOSTOR" else "was INNOCENT",
                 style = MaterialTheme.typography.headlineMedium,
-            )
-        }
-
-        ArcadeSurface {
-            Text("Still in", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(Arcade.GapSmall))
-            ParityPips(
-                innocents = state.aliveInnocents,
-                impostors = state.aliveImpostors,
-                // The meter is seen to lose the pip rather than simply being
-                // a pip shorter than it was on the vote screen.
-                justOut = if (phase.wasImpostor) Role.IMPOSTOR else Role.INNOCENT,
-            )
-            Spacer(Modifier.height(Arcade.GapSmall))
-            Text(
-                when {
-                    state.allImpostorsCaught && state.settings.impostorCount == 1 ->
-                        "That was the impostor. They get one guess at the word."
-                    state.allImpostorsCaught ->
-                        "Every impostor is out. Together they get one guess at the word."
-                    state.impostorsAtParity ->
-                        "The counts are level. The impostors can no longer be outvoted."
-                    slack == 1 ->
-                        "One more wrong vote and the counts go level \u2014 the impostors take it."
-                    else ->
-                        "$slack more wrong votes and the counts go level \u2014 the impostors take it."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = ArcadeMuted,
             )
         }
 

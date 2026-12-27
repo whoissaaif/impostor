@@ -3,7 +3,6 @@ package io.github.whoissaaif.impostor.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -200,17 +199,6 @@ fun DiscussionScreen(vm: GameViewModel, state: RoundState) {
                     style = MaterialTheme.typography.displayLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        ArcadeSurface {
-            Text("Still in", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(Arcade.GapSmall))
-            Row(horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall)) {
-                Text(
-                    state.alive.joinToString(" \u00b7 ") { it.name },
-                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }

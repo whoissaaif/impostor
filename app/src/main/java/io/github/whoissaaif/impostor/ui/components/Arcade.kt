@@ -3,7 +3,6 @@ package io.github.whoissaaif.impostor.ui.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +13,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -50,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.whoissaaif.impostor.game.Role as PlayerRole
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
@@ -61,7 +57,6 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSpent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSpentInk
-import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 import io.github.whoissaaif.impostor.ui.theme.ImpostorTheme
 import kotlin.math.roundToInt
 
@@ -283,89 +278,6 @@ fun rememberCountUp(target: Int, from: Int): Int {
     return shown
 }
 
-/**
- * The parity meter: one pip per living player, impostors in danger colour.
- *
- * It only works because a player's role is revealed the moment they are voted
- * out. If roles were ever hidden until the end, this component could not exist.
- *
- * @param justOut the role of a player who has just gone, or null. Aliased
- *   to `PlayerRole` here because `Role` in this file already means the
- *   semantics role every button carries. Their pip is
- *   drawn with the rest and then shrinks out of the row, so the meter is seen to
- *   lose one rather than merely being shorter than it was a screen ago. It has
- *   to be passed in: each screen composes its own meter from the counts as they
- *   are *now*, so nothing inside here can remember what the last screen showed.
- */
-@Composable
-fun ParityPips(
-    innocents: Int,
-    impostors: Int,
-    modifier: Modifier = Modifier,
-    justOut: PlayerRole? = null,
-) {
-    // True for one composition, then false, which is what starts the shrink.
-    var leaving by remember(justOut) { mutableStateOf(justOut != null) }
-    LaunchedEffect(justOut) { leaving = false }
-
-    // Wraps, because at the top of the range this is twenty pips, a "vs" and
-    // up to six more: a plain row of them is about 400dp wide and a phone is
-    // not. Wrapping rather than shrinking the pips keeps one pip the same size
-    // whatever the table, so the meter is read by counting and not by area.
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(innocents) { Pip(ArcadeSuccess) }
-        if (justOut == PlayerRole.INNOCENT) Pip(ArcadeSuccess, present = leaving)
-        if (impostors > 0 || justOut == PlayerRole.IMPOSTOR) {
-            // Padding rather than spacers: in a flow each spacer is an item of
-            // its own and can be the thing that wraps, leaving a line that
-            // starts with a gap.
-            Text(
-                text = "vs",
-                style = MaterialTheme.typography.labelSmall,
-                color = ArcadeMuted,
-                modifier = Modifier
-                    .align(Alignment.CenterVertically)
-                    .padding(horizontal = 4.dp),
-            )
-            repeat(impostors) { Pip(ArcadeDanger) }
-            if (justOut == PlayerRole.IMPOSTOR) Pip(ArcadeDanger, present = leaving)
-        }
-    }
-}
-
-/**
- * One pip. A pip on its way out scales to nothing and then stops being laid out
- * at all, so the row closes up behind it.
- *
- * Scale rather than alpha: the look is screen-printed and nothing in it fades.
- * A square of flat ink shrinking to a point reads as a counter being taken off
- * the table, which is what has happened.
- */
-@Composable
-private fun Pip(color: Color, present: Boolean = true) {
-    val scale by animateFloatAsState(
-        targetValue = if (present) 1f else 0f,
-        animationSpec = tween(durationMillis = Arcade.TurnMillis, easing = LinearEasing),
-        label = "pip",
-    )
-    if (scale == 0f) return
-    Box(
-        Modifier
-            .size(14.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(color)
-            .border(2.dp, ArcadeInk, MaterialTheme.shapes.extraSmall),
-    )
-}
-
 @Preview(showBackground = true, backgroundColor = 0xFFF4EFE2, widthDp = 390)
 @Composable
 private fun ArcadeKitPreview() {
@@ -392,7 +304,6 @@ private fun ArcadeKitPreview() {
                 Spacer(Modifier.height(4.dp))
                 Text("Shadow removed.", style = MaterialTheme.typography.bodyMedium)
             }
-            ParityPips(innocents = 4, impostors = 1)
             ArcadeButton("Start the round", onClick = {})
             ArcadeButton("Waiting", onClick = {}, enabled = false)
         }
