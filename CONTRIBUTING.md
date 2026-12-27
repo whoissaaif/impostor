@@ -15,12 +15,53 @@ static web build for GitHub Pages. One device, 3–20 players, clues spoken alou
 ./gradlew :app:assembleDebug       # build the APK
 ./gradlew :app:installDebug        # install on a connected device
 
-# Web (from web/)
-npm test                           # engine + DOM tests, jsdom, no browser
+# Web and the rulebook (from the repository root — npm workspaces)
+npm install                        # installs every workspace at once
+npm test                           # both suites: rules in shared/, DOM in web/
 npm run dev                        # dev server
 npm run build                      # typecheck then build to web/dist
-node scripts/sync-words.mjs        # regenerate the word packs from the Kotlin
+npm run sync-words                 # regenerate the word packs from the Kotlin
+
+# One workspace at a time, when that is what you want
+npm test --workspace shared        # the rules and the projection
+npm test --workspace web           # the page
 ```
+
+`npm ci` inside `web/` does **not** work: it would not see the `shared` package
+the site depends on. Install from the root.
+
+```bash
+# The room (from worker/)
+npx wrangler login                 # once, against your own Cloudflare account
+npm run dev --workspace worker     # wrangler dev, with a local Durable Object
+npm run deploy --workspace worker  # wrangler deploy
+```
+
+`worker/`'s unit tests need no `workerd`: `room.ts` takes the platform through
+`RoomPort`, so `npm test --workspace worker` is a plain Node run.
+
+**That is also what they cannot see.** Stubbing the port means they never run
+`index.ts` — not the Durable Object wiring, not the hibernation attachment that
+carries a member token across a closed socket, not the claim handshake, not
+CORS. `npm run verify --workspace worker` drives a real room over real sockets
+against `wrangler dev` and covers exactly that gap. Run it after touching
+`index.ts`; it found a room that became permanently hostless once every member's
+phone had slept, which no stub could have dropped a socket hard enough to catch.
+
+Both need `workerd`, whose install script has to be approved once:
+`npm install-scripts approve workerd` and `... approve esbuild`.
+
+`SLOW=1 npm run verify --workspace worker` adds the two checks that need real
+time to pass: a Durable Object alarm firing by itself, and a member surviving a
+genuine hibernation eviction. Three minutes, and worth it after touching the
+clock — every verdict screen in the game depends on an alarm arriving, and the
+unit tests call `onAlarm` by hand, which proves the transition and not the wake.
+
+**A field added to `RoomRecord` has to be added to `restore()` as well.** Rooms
+live for thirty days and deploys land under them, so a record read back may come
+from a build that never wrote that field; `undefined` slips past a `!== null`
+guard and throws on the next access. This is not theoretical — it is how
+`restore()` came to exist. See ONLINE.md §9.
 
 ## Architecture
 
@@ -44,26 +85,46 @@ sealed interface worth having.
 
 `Random` is always a parameter with a default, never a global, so tests can seed it.
 
-**`web/` is the same game, transliterated.** Vanilla TypeScript, no framework:
-the app is a state machine, so one `render(state)` into `innerHTML` is the whole
-view layer. `web/src/game/` mirrors `app/.../game/` file for file, with the same
-names and the same order of checks — `model.ts`, `round.ts`, `engine.ts`,
-`customPacks.ts`. Kotlin's sealed `Phase` becomes a discriminated union, so
-`switch` is still exhaustive and a missing screen is still a compile error.
+**`shared/` is the same game, transliterated — and it is a package, not a
+folder.** Three npm workspaces: `shared/` owns the rulebook, `web/` is the site,
+and a room server will be the third. `shared/src/game/` mirrors `app/.../game/`
+file for file, with the same names and the same order of checks — `model.ts`,
+`round.ts`, `engine.ts`, `customPacks.ts`. Kotlin's sealed `Phase` becomes a
+discriminated union, so `switch` is still exhaustive and a missing screen is
+still a compile error.
 
+`shared/tsconfig.json` leaves `DOM` out of `lib` on purpose. The package is
+meant to run on a server as well as in a page, and `game/` is supposed to know
+about neither a screen nor a clock — omitting the library makes that a compile
+error rather than a convention somebody has to remember.
+
+- `shared/src/protocol.ts` — the wire types: what a client may know and ask for
+- `shared/src/view.ts` — `view(state, playerId)`, the security boundary
 - `web/src/session.ts` — localStorage, the counterpart of `data/SessionStore.kt`,
   including the same repair pass and the same version-1 migration
 - `web/src/screens.ts` — one function per phase, returning HTML
 - `web/src/main.ts` — event delegation on `#app`, the timers, the wiring
+
+**The page renders a projection, never the round.** `render()` holds a
+`RoundState` but hands the screens a `TableView` or a `PlayerView` from
+`view.ts`, even though it could pass the round whole. Two reasons, and both are
+the point: a round carries the secret word and every role, so it can never cross
+a socket; and one render path serving both the passed device and an online
+client is what stops the two interfaces drifting. A consequence worth knowing:
+every local round exercises the projection, which is why its tests are worth
+trusting. See [ONLINE.md](ONLINE.md).
 
 Two things the web side must keep doing, because `innerHTML` makes both easy to
 lose: escape every player name with `esc()` (they are user input), and leave the
 text fields alone on input rather than re-rendering, which would drop the caret.
 
 **Word packs are generated, not copied.** `WordPacks.kt` is the single source of
-truth; `web/src/game/words.generated.ts` is produced from it by
-`web/scripts/sync-words.mjs` and committed. CI fails if the two drift. Edit the
-Kotlin, then re-run the script. Categories the table writes itself are *not*
+truth; `shared/src/game/words.generated.ts` is produced from it by
+`shared/scripts/sync-words.mjs` and committed. CI fails if the two drift — in
+two ways, and both are wanted: the generator throws on content that breaks the
+three-hint rule, and a valid change to the Kotlin leaves the committed copy
+different from the regenerated one. Edit the Kotlin, then run
+`npm run sync-words`. Categories the table writes itself are *not*
 generated — they live in storage and are merged with the built-ins at the point
 of the draw.
 
@@ -506,7 +567,8 @@ reliable way to drive the UI by label rather than by guessed pixels.
 ## Deploying the web build
 
 GitHub Actions publishes `web/dist` to Pages on every push to `main` that touches
-`web/` or the Kotlin word packs. `vite.config.ts` sets `base: '/impostor/'`, which
+`web/`, `shared/`, the root manifests or the Kotlin word packs. It installs from
+the root, because the site depends on the `shared` workspace. `vite.config.ts` sets `base: '/impostor/'`, which
 assumes the repository is named `impostor`; rename the repo and that has to change
 with it. Pages must be set to "GitHub Actions" as its source in the repo settings
 before the first deploy will land.
@@ -514,7 +576,7 @@ before the first deploy will land.
 To check the built site on a phone over USB rather than in a desktop browser:
 
 ```bash
-cd web && npm run build
+npm run build   # from the root; the output is still web/dist
 # serve dist as /impostor/ on all interfaces, not just ::1 — adb reverse
 # connects over 127.0.0.1 and will otherwise return ERR_EMPTY_RESPONSE
 adb reverse tcp:4173 tcp:4173
@@ -523,4 +585,6 @@ adb shell am start -a android.intent.action.VIEW -d "http://localhost:4173/impos
 
 Note that `uiautomator dump` does not see inside browser web content, so the phone
 is only good for looking at the web build. Drive it with the jsdom tests in
-`web/src/app.test.ts` instead, which click through a whole round.
+`web/src/app.test.ts` instead, which click through a whole round, and
+`web/src/screens.test.ts`, which covers the verdict screens a clicked round does
+not reach.

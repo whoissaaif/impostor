@@ -1,0 +1,21 @@
+{
+  "name": "@impostor/worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The room: one Durable Object per session code, holding the authoritative round.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "verify": "node scripts/verify-live.mjs"
+  },
+  "dependencies": {
+    "@impostor/shared": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "wrangler": "^4.42.0"
+  }
+}

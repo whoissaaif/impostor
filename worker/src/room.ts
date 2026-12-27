@@ -1,0 +1,1021 @@
+/**
+ * One room: the authoritative half of an online game.
+ *
+ * Deliberately free of any platform import, the same way `game/` is free of
+ * Android. Everything the room needs from Cloudflare — the open sockets, the
+ * storage, the clock, a source of randomness — arrives through {@link RoomPort},
+ * so the whole of this file can be driven by a stub in a plain Node test. No
+ * `workerd`, no `wrangler dev`, no sockets. `index.ts` is the only file that
+ * knows what a Durable Object is.
+ *
+ * The one rule that outranks everything here: **a member is only ever sent
+ * `roomView(record, token)`.** The record holds every token and, once a round
+ * is dealt, the secret word and every role. None of it crosses a socket except
+ * through the projection in `@impostor/shared/view`.
+ */
+import {
+  DEFAULT_LAP_TIMER,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  maxImpostors,
+  validate,
+  type GameSettings,
+} from '@impostor/shared/game/model';
+import { categories, draw } from '@impostor/shared/game/wordPacks';
+import {
+  awardPoints,
+  castBallot,
+  closeVote,
+  deal,
+  endLap,
+  markSeen,
+  openVote,
+  resolveElimination,
+  startTieBreakLap,
+  submitGuess,
+  voteComplete,
+} from '@impostor/shared/game/engine';
+import { alive, type RoundState } from '@impostor/shared/game/round';
+import { view } from '@impostor/shared/view';
+import { deadlineFor, secondsLeft, stillApplies, type Deadline } from './clock';
+import type {
+  ErrorCode,
+  Intent,
+  LastResult,
+  MemberEntry,
+  Message,
+  PlayerView,
+  PublicRules,
+  RoomView,
+  ScoreEntry,
+} from '@impostor/shared/protocol';
+import { PROTOCOL_VERSION } from '@impostor/shared/protocol';
+
+/** The longest a display name may be. Long enough for a name, short enough for a row. */
+export const MAX_NAME = 16;
+
+/** A room with nobody in it is deleted after this long. See ONLINE.md. */
+export const ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+// ------------------------------------------------------------ what persists
+
+/**
+ * One member, as stored.
+ *
+ * Position in {@link RoomRecord.members} is the seat; the token is the
+ * identity. `connected` is absent on purpose — it is a fact about a socket, not
+ * about the room, so it is derived from the live sockets at projection time and
+ * cannot go stale across a restart.
+ */
+export interface StoredMember {
+  readonly token: string;
+  readonly name: string;
+  readonly ready: boolean;
+}
+
+/**
+ * Everything a room keeps between visits.
+ *
+ * Rooms persist and rounds do not: a group reuses one code week to week, so the
+ * code, the roster, the rules and the scoreboard survive. The round in progress
+ * is not here at all yet — it arrives in milestone 3, and it is deleted the
+ * moment a result is shown.
+ */
+export interface RoomRecord {
+  readonly code: string;
+  readonly createdAt: number;
+  /** Last time anybody was connected, for eviction. */
+  readonly lastSeenAt: number;
+  /** Whose room it is. A token, so migration survives a restart. */
+  readonly hostToken: string | null;
+  readonly members: readonly StoredMember[];
+  readonly rules: PublicRules;
+  /** Points by token, not by seat: seats close up when somebody leaves. */
+  readonly scores: Readonly<Record<string, number>>;
+  readonly roundNumber: number;
+  /**
+   * The round in progress, or null in the lobby.
+   *
+   * Written to storage, which looks like it breaks the device's rule that a
+   * round is never stored. It does not: that rule exists because the device is
+   * *handed to the impostor*, and a round in `localStorage` is readable by the
+   * next person to hold the phone. No player can read this. The online form of
+   * the rule is the projection, plus the line below — the round is deleted the
+   * moment a result is shown. See ONLINE.md.
+   *
+   * Durable Object storage uses structured clone rather than JSON, so the
+   * `Map`s and `Set`s inside `Phase` survive a round trip. That is the one
+   * place in this project where they may cross a boundary intact.
+   */
+  readonly round: RoundState | null;
+  /** What the round is waiting for. Null in the lobby or on a phase with no end. */
+  readonly deadline: Deadline | null;
+  /** Seats, frozen at the deal: the member token holding each one. */
+  readonly seats: readonly string[];
+  /** How the last round went, for the lobby to show. */
+  readonly lastResult: LastResult | null;
+  /**
+   * Words this room has already used, so a group does not get the same secret
+   * twice in an evening. Cleared when the categories change, since an
+   * accumulated list against a narrow pack would otherwise refuse to deal.
+   */
+  readonly usedWords: readonly string[];
+  /**
+   * The frame counter, so a client can drop a stale view without reading it.
+   *
+   * Stored rather than held in memory, because hibernation evicts the object
+   * between messages: a counter in a field would restart at zero and send
+   * clients backwards in time.
+   */
+  readonly rev: number;
+}
+
+export const defaultRules = (): PublicRules => ({
+  impostorCount: 1,
+  clueLaps: 2,
+  hintsForImpostors: true,
+  impostorsKnowEachOther: false,
+  lapTimerSeconds: DEFAULT_LAP_TIMER,
+  discussionTimerSeconds: null,
+  categories: [...categories],
+});
+
+/**
+ * Brings a stored record up to the shape this code expects.
+ *
+ * A room outlives the code that wrote it. These rooms are kept for thirty days
+ * and every deploy lands under them, so a record read back may have been
+ * written before a field existed — and a missing field reads as `undefined`,
+ * which slips past a `!== null` guard and throws on the next property access.
+ * That is not hypothetical: it is how this function came to be written, after a
+ * room dealt by the lobby build met the code that added a clock.
+ *
+ * Fills gaps and changes nothing it finds, so it is safe to run on every read.
+ * Every field added from here on belongs in this list.
+ */
+export function restore(record: RoomRecord): RoomRecord {
+  const blank = blankRoom(record.code, record.createdAt);
+  return {
+    ...record,
+    round: record.round ?? null,
+    deadline: record.deadline ?? null,
+    seats: record.seats ?? [],
+    lastResult: record.lastResult ?? null,
+    usedWords: record.usedWords ?? [],
+    scores: record.scores ?? {},
+    rules: { ...blank.rules, ...record.rules },
+    rev: record.rev ?? 0,
+  };
+}
+
+export const blankRoom = (code: string, now: number): RoomRecord => ({
+  code,
+  createdAt: now,
+  lastSeenAt: now,
+  hostToken: null,
+  members: [],
+  rules: defaultRules(),
+  scores: {},
+  roundNumber: 0,
+  round: null,
+  deadline: null,
+  seats: [],
+  lastResult: null,
+  usedWords: [],
+  rev: 0,
+});
+
+// ----------------------------------------------------------------- the port
+
+/** One open socket, as the room sees it. */
+export interface Sock {
+  /** The member this socket joined as; null until a `join` succeeds. */
+  token: string | null;
+  send(data: string): void;
+  close(code: number, reason: string): void;
+}
+
+/** What the room needs from the platform, and nothing more. */
+export interface RoomPort {
+  /** Every socket currently attached to this room, joined or not. */
+  sockets(): Iterable<Sock>;
+  /** Persist the record. Fire-and-forget; the room does not await it. */
+  save(record: RoomRecord): void;
+  /** Delete the room entirely. */
+  destroy(): void;
+  now(): number;
+  /** An opaque, unguessable member token. */
+  newToken(): string;
+  /**
+   * Randomness for the deal, injected so a round can be replayed exactly.
+   *
+   * There is deliberately no `setAlarm` here. The room says *when* it next
+   * needs waking by writing {@link RoomRecord.deadline}, and the platform
+   * reads that and schedules. Two places naming the same instant is two places
+   * that can disagree, and a disagreement here leaves a phase with no way out.
+   */
+  random(): number;
+}
+
+// ------------------------------------------------------------------ frames
+
+/**
+ * Reads one frame off the wire.
+ *
+ * This is the trust boundary, so it is strict rather than forgiving: a frame is
+ * either exactly one of the shapes `Intent` describes or it is nothing. A
+ * permissive parser here would hand half-formed objects to the rules, which
+ * expect to be called by code that has already checked.
+ */
+export function parseIntent(raw: string): Intent | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof data !== 'object' || data === null) return null;
+  const f = data as Record<string, unknown>;
+  const str = (v: unknown): v is string => typeof v === 'string';
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+  switch (f['t']) {
+    case 'join':
+      if (!str(f['code']) || !str(f['name'])) return null;
+      if (f['token'] !== undefined && !str(f['token'])) return null;
+      return {
+        t: 'join',
+        code: f['code'],
+        name: f['name'],
+        ...(str(f['token']) ? { token: f['token'] } : {}),
+      };
+    case 'rename':
+      return str(f['name']) ? { t: 'rename', name: f['name'] } : null;
+    case 'ready':
+      return typeof f['ready'] === 'boolean' ? { t: 'ready', ready: f['ready'] } : null;
+    case 'leave':
+      return { t: 'leave' };
+    case 'kick':
+      return num(f['memberId']) ? { t: 'kick', memberId: f['memberId'] } : null;
+    case 'rules':
+      return typeof f['patch'] === 'object' && f['patch'] !== null
+        ? { t: 'rules', patch: readRules(f['patch'] as Record<string, unknown>) }
+        : null;
+    case 'deal':
+      return { t: 'deal' };
+    case 'seen':
+      return { t: 'seen' };
+    case 'vote':
+      return num(f['suspectId']) ? { t: 'vote', suspectId: f['suspectId'] } : null;
+    case 'guess':
+      return str(f['text']) ? { t: 'guess', text: f['text'] } : null;
+    case 'next':
+      return { t: 'next' };
+    case 'pong':
+      return { t: 'pong' };
+    default:
+      return null;
+  }
+}
+
+/** Takes only the rule fields, of only the right types. Anything else is dropped. */
+function readRules(patch: Record<string, unknown>): Partial<PublicRules> {
+  const out: Record<string, unknown> = {};
+  const n = (k: string) => {
+    if (typeof patch[k] === 'number' && Number.isFinite(patch[k])) out[k] = Math.round(patch[k]);
+  };
+  const b = (k: string) => {
+    if (typeof patch[k] === 'boolean') out[k] = patch[k];
+  };
+  n('impostorCount');
+  n('clueLaps');
+  n('lapTimerSeconds');
+  b('hintsForImpostors');
+  b('impostorsKnowEachOther');
+  if (patch['discussionTimerSeconds'] === null) out['discussionTimerSeconds'] = null;
+  else n('discussionTimerSeconds');
+  if (Array.isArray(patch['categories'])) {
+    out['categories'] = patch['categories'].filter((c): c is string => typeof c === 'string');
+  }
+  return out as Partial<PublicRules>;
+}
+
+/** Trims a typed name to something that can go in a row. Empty means refused. */
+export const cleanName = (typed: string): string =>
+  typed.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+
+// ------------------------------------------------------------- the settings
+
+/**
+ * The room's rules plus whoever is in it, which is what a round is dealt from.
+ *
+ * Derived rather than stored, so no two copies of a setting can drift — the same
+ * reason `settingsFor` exists on the device.
+ */
+export function settingsOf(record: RoomRecord): GameSettings {
+  return {
+    playerNames: record.members.map((m) => m.name),
+    impostorCount: record.rules.impostorCount,
+    clueLaps: record.rules.clueLaps,
+    hintsForImpostors: record.rules.hintsForImpostors,
+    impostorsKnowEachOther: record.rules.impostorsKnowEachOther,
+    lapTimerSeconds: record.rules.lapTimerSeconds,
+    discussionTimerSeconds: record.rules.discussionTimerSeconds,
+    categories: [...record.rules.categories],
+  };
+}
+
+/**
+ * Why the round cannot be dealt, in the words the setup screen already uses.
+ *
+ * The rule checks come from the engine's own `validate()` rather than being
+ * written again here. What is added is the two things only a room can be wrong
+ * about: somebody not ready, and somebody not here.
+ */
+export function problemsOf(record: RoomRecord, connected: ReadonlySet<string>): string[] {
+  const problems = validate(settingsOf(record));
+  const away = record.members.filter((m) => !connected.has(m.token));
+  if (away.length > 0) {
+    problems.push(
+      away.length === 1
+        ? `Waiting for ${away[0]!.name} to come back`
+        : `Waiting for ${away.length} players to come back`,
+    );
+  }
+  const notReady = record.members.filter((m) => connected.has(m.token) && !m.ready);
+  if (notReady.length > 0) {
+    problems.push(
+      notReady.length === 1 ? `${notReady[0]!.name} is not ready` : `${notReady.length} not ready`,
+    );
+  }
+  return problems;
+}
+
+// -------------------------------------------------------------- the room
+
+export class Room {
+  constructor(
+    private readonly port: RoomPort,
+    private record: RoomRecord,
+  ) {}
+
+  /** For tests and for `index.ts`, which has to persist what changed. */
+  get state(): RoomRecord {
+    return this.record;
+  }
+
+  // ------------------------------------------------------------- incoming
+
+  /** One frame from one socket. Never throws: a bad frame is an answer, not a crash. */
+  receive(sock: Sock, raw: string): void {
+    const intent = parseIntent(raw);
+    if (intent === null) return this.fail(sock, 'BAD_FRAME');
+
+    // `join` is the only thing an unidentified socket may send, because it is
+    // what gives it an identity.
+    if (intent.t === 'join') return this.join(sock, intent.name, intent.token);
+    if (sock.token === null) return this.fail(sock, 'NOT_JOINED');
+
+    const me = this.memberOf(sock.token);
+    if (me === null) {
+      // Kicked, or left from another device. The socket is stale.
+      sock.token = null;
+      return this.fail(sock, 'NOT_JOINED');
+    }
+
+    switch (intent.t) {
+      case 'rename':
+        return this.rename(sock, me.token, intent.name);
+      case 'ready':
+        return this.setReady(me.token, intent.ready);
+      case 'leave':
+        return this.leave(sock, me.token);
+      case 'kick':
+        return this.kick(sock, me.token, intent.memberId);
+      case 'rules':
+        return this.setRules(sock, me.token, intent.patch);
+      case 'deal':
+        return this.deal(sock, me.token);
+      case 'seen':
+        return this.seen(sock, me.token);
+      case 'vote':
+        return this.vote(sock, me.token, intent.suspectId);
+      case 'guess':
+        return this.guess(sock, me.token, intent.text);
+      case 'next':
+        // Nothing waits on a human any more: every verdict screen moves on by
+        // itself. Kept in the protocol so an old client's frame is answered
+        // rather than silently dropped.
+        return this.fail(sock, 'WRONG_PHASE', 'Screens move on by themselves');
+      case 'pong':
+        return;
+      default: {
+        const unreachable: never = intent;
+        throw new Error(`No handler for ${JSON.stringify(unreachable)}`);
+      }
+    }
+  }
+
+  /**
+   * A socket has gone.
+   *
+   * The member stays: a phone that slept is not a player who left. What changes
+   * is that they are shown away, they stop blocking nothing, and if they were
+   * the host it passes on.
+   */
+  disconnect(sock: Sock): void {
+    const token = sock.token;
+    sock.token = null;
+    if (token === null) return;
+    if (token === this.record.hostToken) this.migrateHost(token);
+    this.touch();
+    this.publish();
+  }
+
+  // -------------------------------------------------------------- actions
+
+  private join(sock: Sock, typedName: string, token?: string): void {
+    const name = cleanName(typedName);
+    const known = token === undefined ? null : this.memberOf(token);
+
+    // A reconnect: same token, same seat, same everything. The name is taken
+    // from the frame so a rejoin can also correct a typo.
+    if (known !== null && token !== undefined) {
+      if (name !== '' && name.toLowerCase() !== known.name.toLowerCase() && this.nameTaken(name, token)) {
+        return this.fail(sock, 'NAME_TAKEN');
+      }
+      this.dropOtherSockets(token, sock);
+      sock.token = token;
+      this.write({
+        members: this.record.members.map((m) =>
+          m.token === token ? { ...m, name: name === '' ? m.name : name } : m,
+        ),
+      });
+      this.welcome(sock, token);
+      return;
+    }
+
+    if (name === '') return this.fail(sock, 'BAD_NAME', 'Every player needs a name');
+    if (this.record.members.length >= MAX_PLAYERS) return this.fail(sock, 'ROOM_FULL');
+    if (this.nameTaken(name, null)) return this.fail(sock, 'NAME_TAKEN');
+
+    const fresh = this.port.newToken();
+    sock.token = fresh;
+    this.write({
+      members: [...this.record.members, { token: fresh, name, ready: false }],
+      // Whoever arrives at an empty room owns it.
+      hostToken: this.record.hostToken ?? fresh,
+    });
+    this.welcome(sock, fresh);
+  }
+
+  private rename(sock: Sock, token: string, typed: string): void {
+    const name = cleanName(typed);
+    if (name === '') return this.fail(sock, 'BAD_NAME', 'Every player needs a name');
+    if (this.nameTaken(name, token)) return this.fail(sock, 'NAME_TAKEN');
+    this.write({
+      members: this.record.members.map((m) => (m.token === token ? { ...m, name } : m)),
+    });
+    this.publish();
+  }
+
+  private setReady(token: string, ready: boolean): void {
+    this.write({
+      members: this.record.members.map((m) => (m.token === token ? { ...m, ready } : m)),
+    });
+    this.publish();
+  }
+
+  /**
+   * Leaving for good, unlike a dropped socket: the seat closes up.
+   *
+   * Lobby only. Mid-round a seat may not move, because a seat *is* a player id
+   * in the dealt round — closing the gaps would slide every card one place
+   * along. A player who wants out mid-round closes the tab, which keeps their
+   * seat, shows them away and abstains their ballot.
+   */
+  private leave(sock: Sock, token: string): void {
+    if (this.record.round !== null) {
+      return this.fail(sock, 'WRONG_PHASE', 'The round has to finish first');
+    }
+    this.remove(token);
+    for (const s of this.port.sockets()) {
+      if (s.token === token) {
+        s.token = null;
+        s.close(1000, 'left');
+      }
+    }
+    this.publish();
+  }
+
+  private kick(sock: Sock, by: string, memberId: number): void {
+    if (by !== this.record.hostToken) return this.fail(sock, 'NOT_HOST');
+    if (this.record.round !== null) {
+      return this.fail(sock, 'WRONG_PHASE', 'The round has to finish first');
+    }
+    const target = this.record.members[memberId];
+    if (target === undefined) return this.fail(sock, 'BAD_FRAME', 'No such member');
+    if (target.token === by) return this.fail(sock, 'BAD_FRAME', 'The host cannot kick themselves');
+    this.remove(target.token);
+    for (const s of this.port.sockets()) {
+      if (s.token === target.token) {
+        s.token = null;
+        s.close(4003, 'removed from the room');
+      }
+    }
+    this.publish();
+  }
+
+  private setRules(sock: Sock, by: string, patch: Partial<PublicRules>): void {
+    if (by !== this.record.hostToken) return this.fail(sock, 'NOT_HOST');
+    if (this.record.round !== null) {
+      return this.fail(sock, 'WRONG_PHASE', 'The rules are set before the deal');
+    }
+    const merged: PublicRules = { ...this.record.rules, ...patch };
+    // The impostor cap is load-bearing: it guarantees a freshly dealt round is
+    // never already at parity. It is clamped here rather than refused, because
+    // the count also has to stay legal as people arrive and leave.
+    const cap = maxImpostors(settingsOf({ ...this.record, rules: merged }));
+    // A changed pack means the words already spent no longer apply, and keeping
+    // them could leave a narrow category with nothing left to draw.
+    const samePack =
+      merged.categories.length === this.record.rules.categories.length &&
+      merged.categories.every((c) => this.record.rules.categories.includes(c));
+    this.write({
+      rules: { ...merged, impostorCount: Math.min(Math.max(1, merged.impostorCount), cap) },
+      ...(samePack ? {} : { usedWords: [] }),
+    });
+    this.publish();
+  }
+
+  // ---------------------------------------------------------- the round
+
+  /**
+   * Deals a round, freezing the roster as it goes.
+   *
+   * Seats are positions in the roster, and a dealt round's player ids *are*
+   * those positions, so from here until the result nobody joins, leaves or is
+   * removed. `seats` records which token holds each one, because that is the
+   * only thing that can translate an arriving frame into a player.
+   */
+  private deal(sock: Sock, by: string): void {
+    if (by !== this.record.hostToken) return this.fail(sock, 'NOT_HOST');
+    if (this.record.round !== null) {
+      return this.fail(sock, 'WRONG_PHASE', 'A round is already in progress');
+    }
+    const problems = problemsOf(this.record, this.connectedTokens());
+    if (problems.length > 0) return this.fail(sock, 'RULE', problems[0]);
+
+    const settings = settingsOf(this.record);
+    const secret = draw(
+      settings.categories,
+      new Set(this.record.usedWords),
+      this.port.random,
+    );
+    if (secret === null) return this.fail(sock, 'RULE', 'No words left in those categories');
+
+    let round: RoundState;
+    try {
+      round = deal(settings, secret, this.port.random);
+    } catch (error) {
+      return this.fail(sock, 'RULE', String((error as Error).message));
+    }
+
+    this.writeRound(round, {
+      seats: this.record.members.map((m) => m.token),
+      roundNumber: this.record.roundNumber + 1,
+      usedWords: [...this.record.usedWords, secret.word],
+    });
+    this.publish();
+  }
+
+  /** One player has read their card. The reveal ends when everybody has. */
+  private seen(sock: Sock, token: string): void {
+    this.inRound(sock, token, 'reveal', (round, seat) =>
+      markSeen(round, seat, this.port.random),
+    );
+  }
+
+  /**
+   * One ballot.
+   *
+   * Everybody votes at once, which needs no engine change: `castBallot` is
+   * keyed by voter and `voteComplete` tests the count, so the order they arrive
+   * in has never mattered. What the room adds is closing the vote once every
+   * living *and present* player has cast — an absent player abstains, because
+   * a round waiting on a ballot that will never come waits for ever.
+   */
+  private vote(sock: Sock, token: string, suspectId: number): void {
+    this.inRound(sock, token, 'vote', (round, seat) => {
+      const next = castBallot(round, seat, suspectId);
+      const voters = this.votersIn(next);
+      return voteComplete(next, voters) ? closeVote(next, voters) : next;
+    });
+  }
+
+  /** The impostors' one shot. Any of them may send it; the first one counts. */
+  private guess(sock: Sock, token: string, text: string): void {
+    // The one intent an eliminated player may send. Every impostor is out by
+    // the time this phase exists, so the usual guard is not merely unhelpful
+    // here, it refuses the only people entitled to act.
+    this.inRound(
+      sock,
+      token,
+      'finalGuess',
+      (round, seat) => {
+        if (round.players[seat]?.role !== 'IMPOSTOR') {
+          throw new Error('Only the impostors guess');
+        }
+        return submitGuess(round, text);
+      },
+      { requireAlive: false },
+    );
+  }
+
+  /**
+   * One change to the round, with every guard in front of it.
+   *
+   * Identity, then phase, then the rules — the same three gates every intent
+   * passes, in the same order, so a handler above is only ever the rule itself.
+   * An engine throw becomes a `RULE` frame rather than a crashed room.
+   */
+  private inRound(
+    sock: Sock,
+    token: string,
+    expected: RoundState['phase']['kind'],
+    change: (round: RoundState, seat: number) => RoundState,
+    { requireAlive = true }: { requireAlive?: boolean } = {},
+  ): void {
+    const round = this.record.round;
+    if (round === null) return this.fail(sock, 'WRONG_PHASE', 'No round in progress');
+    if (round.phase.kind !== expected) {
+      return this.fail(sock, 'WRONG_PHASE', `The round is in ${round.phase.kind}`);
+    }
+    const seat = this.record.seats.indexOf(token);
+    if (seat < 0) return this.fail(sock, 'NOT_JOINED', 'You are not in this round');
+    if (requireAlive && !round.players[seat]?.alive) {
+      return this.fail(sock, 'RULE', 'Eliminated players are out of it');
+    }
+    let next: RoundState;
+    try {
+      next = change(round, seat);
+    } catch (error) {
+      return this.fail(sock, 'RULE', String((error as Error).message));
+    }
+    this.writeRound(this.settleRound(next));
+    this.publish();
+  }
+
+  /**
+   * What happens when the room's clock runs out.
+   *
+   * Every phase but the vote has an end, because nothing may wait on a person.
+   * A late alarm is dropped rather than applied: `stillApplies` checks that the
+   * round is still in the phase the deadline was set for, so an alarm for a lap
+   * that already ended cannot end the next one too.
+   */
+  onAlarm(): void {
+    const { round, deadline } = this.record;
+    if (round === null || deadline === null) return;
+    const now = this.port.now();
+    // Woken early: the platform reschedules from the record, so leaving the
+    // deadline alone is the whole of asking again.
+    if (now + 250 < deadline.at) return;
+    if (!stillApplies(deadline, round)) {
+      this.writeRound(round);
+      return;
+    }
+    this.writeRound(this.settleRound(this.expire(round)));
+    this.publish();
+  }
+
+  /** The transition each expiring phase takes. */
+  private expire(round: RoundState): RoundState {
+    const rng = this.port.random;
+    switch (round.phase.kind) {
+      case 'reveal': {
+        // Deal on regardless. A player who never looked does not know the word,
+        // which is a bad round for them and no reason to strand the others.
+        let next = round;
+        for (const p of round.players) {
+          if (next.phase.kind !== 'reveal') break;
+          if (!next.phase.seenPlayerIds.has(p.id)) next = markSeen(next, p.id, rng);
+        }
+        return next;
+      }
+      case 'clue':
+        return endLap(round, rng);
+      case 'discussion':
+        return openVote(round);
+      case 'tieVoided':
+        return startTieBreakLap(round, rng);
+      case 'elimination':
+        return resolveElimination(round, rng);
+      case 'finalGuess':
+        // Out of time is a wrong guess. They had sixty seconds and a channel.
+        return submitGuess(round, '');
+      case 'vote':
+      case 'over':
+        return round;
+      default: {
+        const unreachable: never = round.phase;
+        throw new Error(`Nothing expires in ${JSON.stringify(unreachable)}`);
+      }
+    }
+  }
+
+  /**
+   * Closes a vote that is already complete, and banks a finished round.
+   *
+   * Run after every change, because two things can become true without anybody
+   * sending anything: the last present player casting their ballot, and a
+   * disconnect leaving the remaining ballots already in.
+   */
+  private settleRound(round: RoundState): RoundState {
+    if (this.canCloseVote(round)) return closeVote(round, this.votersIn(round));
+    return round;
+  }
+
+  /**
+   * Who the vote is waiting on: the living who are also here.
+   *
+   * Absence abstains. The tie rules then apply exactly as written, which is
+   * harsh — four ballots among five living players can tie where five could
+   * not, and a second tie hands the round to the impostors. It is kept because
+   * it is predictable, and a rule a table cannot predict mid-round is worse
+   * than one that is merely hard. See ONLINE.md.
+   */
+  private votersIn(round: RoundState): ReadonlySet<number> {
+    const present = this.connectedTokens();
+    return new Set(
+      alive(round)
+        .filter((p) => present.has(this.record.seats[p.id] ?? ''))
+        .map((p) => p.id),
+    );
+  }
+
+  /**
+   * Whether a vote left open can now be counted.
+   *
+   * Needed because a vote can become complete without anybody voting: the last
+   * player the room was waiting on may simply have dropped. At least one ballot
+   * has to exist, or there is nothing to count and nobody to count it for.
+   */
+  private canCloseVote(round: RoundState): boolean {
+    if (round.phase.kind !== 'vote') return false;
+    if (round.phase.ballots.size === 0) return false;
+    return voteComplete(round, this.votersIn(round));
+  }
+
+  /**
+   * Writes the round, its deadline and the alarm together.
+   *
+   * One place, so a phase can never be left without the clock that ends it —
+   * which online is the same as leaving it with no way out.
+   */
+  private writeRound(round: RoundState | null, also: Partial<RoomRecord> = {}): void {
+    if (round === null || round.phase.kind === 'over') {
+      const banked = round === null ? {} : this.bank(round);
+      // The round is deleted the moment a result is shown. The room keeps its
+      // roster and its scoreboard and nothing else.
+      this.write({ ...also, ...banked, round: null, deadline: null, seats: [] });
+      return;
+    }
+    const deadline =
+      this.record.deadline !== null && stillApplies(this.record.deadline, round)
+        ? this.record.deadline
+        : deadlineFor(round, this.record.rules, this.port.now());
+    this.write({ ...also, round, deadline });
+  }
+
+  /**
+   * Adds a finished round's points to the scoreboard, by token.
+   *
+   * Seats close up when somebody leaves the lobby, so a scoreboard keyed by
+   * seat would hand Ben's points to Carla the moment Aisha went home.
+   */
+  private bank(round: RoundState): Partial<RoomRecord> {
+    const award = awardPoints(round);
+    const scores: Record<string, number> = { ...this.record.scores };
+    for (const [seat, points] of award) {
+      const token = this.record.seats[seat];
+      if (token !== undefined) scores[token] = (scores[token] ?? 0) + points;
+    }
+    return { scores, lastResult: resultOf(round, this.record.roundNumber) };
+  }
+
+  // -------------------------------------------------------------- sending
+
+  private welcome(sock: Sock, token: string): void {
+    this.claimIfHostless(token);
+    this.touch();
+    this.tell(sock, {
+      t: 'joined',
+      you: this.seatOf(token),
+      token,
+      code: this.record.code,
+      version: PROTOCOL_VERSION,
+    });
+    this.publish();
+  }
+
+  /** One `room` frame to every identified socket, each projected for its own member. */
+  publish(): void {
+    this.write({ rev: this.record.rev + 1 });
+    const rev = this.record.rev;
+    const connected = this.connectedTokens();
+    for (const sock of this.port.sockets()) {
+      if (sock.token === null) continue;
+      const v = this.viewFor(sock.token, connected);
+      if (v !== null) this.tell(sock, { t: 'room', v, rev });
+    }
+  }
+
+  /**
+   * The room as one member may see it.
+   *
+   * Every token but their own is absent, and so is every score keyed by one:
+   * the scoreboard goes out keyed by seat. Returns null for a token the room no
+   * longer holds, which is a socket that outlived its member.
+   */
+  viewFor(token: string, connected: ReadonlySet<string> = this.connectedTokens()): RoomView | null {
+    const me = this.memberOf(token);
+    if (me === null) return null;
+    const host = this.record.hostToken;
+    const members: MemberEntry[] = this.record.members.map((m, id) => ({
+      id,
+      name: m.name,
+      connected: connected.has(m.token),
+      ready: m.ready,
+      isHost: m.token === host,
+    }));
+    const scores: ScoreEntry[] = this.record.members.map((m, id) => ({
+      memberId: id,
+      name: m.name,
+      points: this.record.scores[m.token] ?? 0,
+    }));
+    return {
+      code: this.record.code,
+      you: {
+        id: this.seatOf(token),
+        name: me.name,
+        isHost: token === host,
+        ready: me.ready,
+      },
+      members,
+      rules: this.record.rules,
+      scores,
+      roundNumber: this.record.roundNumber,
+      lastResult: this.record.lastResult,
+      round: this.roundViewFor(token, connected),
+      problems: problemsOf(this.record, connected),
+    };
+  }
+
+  /**
+   * This member's view of the round, or null when there is none.
+   *
+   * The only path a round takes to a client, and the reason `RoundState` itself
+   * never leaves this file. A member who joined after the deal has no seat and
+   * sees the lobby, which is also what a spectator would see.
+   */
+  private roundViewFor(token: string, connected: ReadonlySet<string>): PlayerView | null {
+    const round = this.record.round;
+    if (round === null) return null;
+    const seat = this.record.seats.indexOf(token);
+    if (seat < 0) return null;
+    return view(round, seat, {
+      connected: new Set(
+        this.record.seats
+          .map((t, id) => (connected.has(t) ? id : -1))
+          .filter((id) => id >= 0),
+      ),
+      secondsLeft: secondsLeft(this.record.deadline, this.port.now()),
+    });
+  }
+
+  private tell(sock: Sock, msg: Message): void {
+    sock.send(JSON.stringify(msg));
+  }
+
+  private fail(sock: Sock, code: ErrorCode, detail?: string): void {
+    this.tell(sock, { t: 'error', code, ...(detail === undefined ? {} : { detail }) });
+  }
+
+  // --------------------------------------------------------------- pieces
+
+  private memberOf(token: string): StoredMember | null {
+    return this.record.members.find((m) => m.token === token) ?? null;
+  }
+
+  /** A member's seat is their position in the roster. -1 when they are not in it. */
+  private seatOf(token: string): number {
+    return this.record.members.findIndex((m) => m.token === token);
+  }
+
+  private nameTaken(name: string, except: string | null): boolean {
+    const wanted = name.toLowerCase();
+    return this.record.members.some(
+      (m) => m.token !== except && m.name.toLowerCase() === wanted,
+    );
+  }
+
+  private connectedTokens(): Set<string> {
+    const live = new Set<string>();
+    for (const s of this.port.sockets()) if (s.token !== null) live.add(s.token);
+    return live;
+  }
+
+  /**
+   * One member, one socket.
+   *
+   * A second tab joining with the same token takes the seat over rather than
+   * sharing it, because two live sockets for one member means two copies of a
+   * reveal card and no way to say which one the person is looking at.
+   */
+  private dropOtherSockets(token: string, keep: Sock): void {
+    for (const s of this.port.sockets()) {
+      if (s !== keep && s.token === token) {
+        s.token = null;
+        s.close(4001, 'joined from somewhere else');
+      }
+    }
+  }
+
+  private remove(token: string): void {
+    this.write({ members: this.record.members.filter((m) => m.token !== token) });
+    if (token === this.record.hostToken) this.migrateHost(token);
+    // An empty room is not kept. Nothing in it is worth the storage, and a code
+    // nobody holds should go back in the pool.
+    if (this.record.members.length === 0) this.port.destroy();
+  }
+
+  /**
+   * Hands the room to the longest-connected member left.
+   *
+   * Seat order is that order: the roster is append-only while people stay, so
+   * the earliest seat is the earliest arrival. Host powers are thin by design —
+   * rules, roster, kick, deal, pacing — so a migration changes nothing about
+   * the game itself.
+   *
+   * The last clause is the one that matters, and it was missing: when there is
+   * nobody to hand the room to, **the host keeps it**. An earlier version set
+   * `hostToken` to null instead, which meant a lone member whose phone slept
+   * came back to a room with no host — and, because only a brand-new member
+   * ever claimed the empty seat, no way to get one. A room where everybody
+   * dropped at once could never be dealt again. Excluding the leaver is right
+   * when somebody else is there and wrong when nobody is.
+   */
+  private migrateHost(from: string): void {
+    const connected = this.connectedTokens();
+    const next =
+      this.record.members.find((m) => m.token !== from && connected.has(m.token)) ??
+      this.record.members.find((m) => m.token !== from);
+    if (next !== undefined) {
+      this.write({ hostToken: next.token });
+      return;
+    }
+    // Nobody else is in the room. Keep it with whoever had it, if they are
+    // still a member at all; an empty roster is the only hostless room.
+    const stays = this.memberOf(from) !== null ? from : null;
+    this.write({ hostToken: stays });
+  }
+
+  /**
+   * A belt to the above's braces: any join claims a room that has no host.
+   *
+   * Cheap, and it closes every path to a hostless room with members in it —
+   * including ones not thought of here. A room nobody can deal in is a room
+   * nobody can play in, and the failure is silent until somebody presses the
+   * button.
+   */
+  private claimIfHostless(token: string): void {
+    const host = this.record.hostToken;
+    if (host !== null && this.memberOf(host) !== null) return;
+    this.write({ hostToken: token });
+  }
+
+  private touch(): void {
+    this.write({ lastSeenAt: this.port.now() });
+  }
+
+  private write(patch: Partial<RoomRecord>): void {
+    this.record = { ...this.record, ...patch };
+    this.port.save(this.record);
+  }
+}
+
+/** A finished round, reduced to what the lobby shows afterwards. */
+function resultOf(round: RoundState, roundNumber: number): LastResult | null {
+  if (round.phase.kind !== 'over') return null;
+  return {
+    roundNumber,
+    winner: round.phase.winner,
+    reason: round.phase.reason,
+    word: round.secret.word,
+    guess: round.phase.guess,
+    impostors: round.players.filter((p) => p.role === 'IMPOSTOR').map((p) => p.name),
+  };
+}
+
+export { MIN_PLAYERS, MAX_PLAYERS };

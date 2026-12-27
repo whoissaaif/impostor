@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "impostor-room",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "RoomObject" }]
+  },
+
+  // SQLite-backed, which is the only kind the Workers Free plan can create.
+  // Changing this to the key-value backend later is not a migration you can
+  // do in place, so it is worth getting right on the first deploy.
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RoomObject"]
+    }
+  ],
+
+  "vars": {
+    // Who may open a socket from a browser. The site is on Pages and the room
+    // is on workers.dev, so every real request is cross-origin. Left empty,
+    // any origin is answered, which is for `wrangler dev` only.
+    //
+    // The localhost entries are Vite's dev server, so the game can be driven on
+    // a laptop without deploying the site first. They cost nothing in
+    // production: a browser can only claim an origin it is actually on, so an
+    // attacker cannot pretend to be localhost, and anybody who really is on
+    // localhost could have run `wrangler dev` anyway.
+    "ALLOWED_ORIGINS": "https://whoissaaif.github.io,http://localhost:5173,http://127.0.0.1:5173"
+  },
+
+  "observability": { "enabled": true }
+}

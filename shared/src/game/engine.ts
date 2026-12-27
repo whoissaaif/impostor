@@ -181,19 +181,40 @@ export function castBallot(state: RoundState, voterId: number, suspectId: number
   return { ...state, phase: { kind: 'vote', ballots } };
 }
 
-export function voteComplete(state: RoundState): boolean {
+/**
+ * Whether every player who could vote has.
+ *
+ * `voters` says who that is, and defaults to everybody still alive, which is
+ * the rule on a passed device: the phone goes round the table and a round
+ * cannot continue until it comes back. Online a player can be asleep, and a
+ * vote that waits for a ballot nobody will ever cast waits for ever — so the
+ * room passes the living who are also *present*, and an absence counts as a
+ * ballot for nobody.
+ *
+ * The tally is unaffected: it has always counted cast ballots only, so the tie
+ * rules apply to an abstained vote exactly as written.
+ */
+export function voteComplete(state: RoundState, voters?: ReadonlySet<number>): boolean {
   if (state.phase.kind !== 'vote') return false;
-  return state.phase.ballots.size === alive(state).length;
+  const ballots = state.phase.ballots;
+  if (voters === undefined) return ballots.size === alive(state).length;
+  return alive(state).every((p) => !voters.has(p.id) || ballots.has(p.id));
 }
 
 /**
  * Counts the ballots. A tie voids the vote the first time and ends the round in
  * the impostors' favour the second; otherwise the leader is out.
  */
-export function closeVote(state: RoundState): RoundState {
+export function closeVote(state: RoundState, voters?: ReadonlySet<number>): RoundState {
   const vote = expectPhase(state, 'vote');
-  if (!voteComplete(state)) {
+  if (!voteComplete(state, voters)) {
     throw new Error(`Only ${vote.ballots.size} of ${alive(state).length} ballots are in`);
+  }
+  if (vote.ballots.size === 0) {
+    // Nothing to count. Unreachable from a device, where the phone has to go
+    // round; reachable online only if every single player vanished, and a
+    // room with nobody in it has no verdict to give.
+    throw new Error('No ballots to count');
   }
 
   const tally = new Map<number, number>();
