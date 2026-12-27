@@ -9,6 +9,24 @@
       content="Impostor: a pass-the-device party game. Everyone gets the same secret word, except the impostor."
     />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <!--
+      Installable, which is the whole of the cross-play story. There is no
+      Android build of the online game and there is no iPhone build at all, so
+      a friend on either joins the room through this page — and added to a Home
+      Screen it opens full-screen with the right icon instead of as a bookmark
+      with an address bar over the top of the lobby.
+
+      No service worker. One would make it launch offline, and offline is the
+      one thing a room cannot be: the whole screen is a socket. A cache that
+      served a stale bundle against a newer room would hand people the version
+      mismatch the protocol check exists to stop, which is a worse failure than
+      a blank page when the network is down.
+    -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Impostor" />
     <title>Impostor</title>
   </head>
   <body>

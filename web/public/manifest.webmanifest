@@ -1,0 +1,17 @@
+{
+  "name": "Impostor",
+  "short_name": "Impostor",
+  "description": "A party game for a group. Everyone gets the same secret word, except the impostor. Play around one device, or online in a room with friends on any phone.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4efe2",
+  "theme_color": "#f4efe2",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
