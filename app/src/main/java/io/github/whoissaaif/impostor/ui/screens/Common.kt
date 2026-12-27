@@ -23,7 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import io.github.whoissaaif.impostor.R
+import io.github.whoissaaif.impostor.ui.components.ArcadeIconButton
 import io.github.whoissaaif.impostor.ui.components.ArcadeSquareButton
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
@@ -60,8 +63,8 @@ fun ArcadeScreen(
     ) {
         if (home != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ArcadeSquareButton(
-                    glyph = "\u2302",
+                ArcadeIconButton(
+                    icon = painterResource(R.drawable.ic_leave),
                     onClick = home,
                     label = homeLabel,
                 )

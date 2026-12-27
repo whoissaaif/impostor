@@ -219,6 +219,25 @@ Flat, bold, graphic.
 - All text on coloured fills is black. Touch targets ≥ 44dp.
 - No gradients, no blurred elevation, no emoji.
 
+### Drawn glyphs
+
+Every mark in the app is a path, not a typed character: a vector drawable on
+Android and the identical path inline on the web. The home button was U+2302
+HOUSE until it was replaced, and it showed — a typographic character renders
+differently on every device, and at 40dp it read as a small shed.
+
+**A glyph's stroke is the keyline.** Stroke 3 in a 24 viewport placed at 20dp
+works out at exactly 2.5dp, which is every border in the app. Scale the two
+together: a glyph drawn to some other ratio reads as a different language from
+the square it sits in, and the easy mistake is to keep a drawing's proportions
+from wherever it was designed — stroke 3 in a 48 viewBox at 22px is 1.4dp, a
+hairline against its own border.
+
+`ArcadeSquareButton` still takes a typed glyph and is right for the steppers'
+plus and minus and the back chevron. `ArcadeIconButton` is the same square
+carrying a drawable. Either way the button holds the spoken label and the glyph
+is marked decorative: a bare cross announces as nothing useful.
+
 ### Motion
 
 Paper being moved, not pixels being dissolved. **The app fades nothing**: a

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The way out of a round.
+
+  It replaced U+2302 HOUSE, which was chosen because it needed no asset and
+  showed it: a typographic character renders differently on every device, and at
+  40dp it read as a small shed.
+
+  A cross rather than a house because it is honest about what the button does.
+  It does not go to a home screen; it asks whether to end the round, and the
+  answer that keeps playing is the one the prompt offers first.
+
+  Drawn at the keyline's own weight: stroke 3 in a 24 viewport, placed at 20dp,
+  is exactly the 2.5dp every border in the app uses. Scale the two together or
+  the glyph will read as a different language from the square it sits in.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    >
+    <path
+        android:pathData="M5,5 L19,19"
+        android:strokeColor="@android:color/black"
+        android:strokeWidth="3"
+        android:strokeLineCap="square" />
+    <path
+        android:pathData="M19,5 L5,19"
+        android:strokeColor="@android:color/black"
+        android:strokeWidth="3"
+        android:strokeLineCap="square" />
+</vector>

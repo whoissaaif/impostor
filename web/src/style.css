@@ -351,6 +351,49 @@ input[type='text']:focus-visible {
   padding: 5px 0;
 }
 
+/* A hand of three cards, one of them not like the others. The front door was
+   correct, legible and had nothing in it to look at; this is what fills it.
+   Each card takes a third of the row and derives its height from the card
+   proportion, so it holds together at any width. The middle one is lifted and
+   the outer two are turned, which is the difference between a hand and three
+   rectangles in a row. Rotated with the keyline and the hard shadow, never
+   with a blurred one: this look has no drop shadows. */
+.hand {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.hand > div {
+  flex: 1 1 0;
+  min-width: 0;
+  aspect-ratio: 0.72;
+  background: var(--paper);
+  border: var(--keyline) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow) var(--shadow) 0 var(--ink);
+}
+
+.hand > div:nth-child(1) { transform: rotate(-11deg); }
+.hand > div:nth-child(2) { transform: translateY(-14px) rotate(-2deg); }
+
+.hand > div:nth-child(3) {
+  background: var(--accent);
+  transform: rotate(9deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hand .dot {
+  width: 40%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--danger);
+  border: var(--keyline) solid var(--ink);
+}
+
 /* The reveal, handed over face down.
    Both halves are in the markup and one is display:none — which keeps the
    secret out of the accessibility tree as well as off the screen, and lets the

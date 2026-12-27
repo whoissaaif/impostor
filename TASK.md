@@ -264,11 +264,11 @@ to settle on the spot and are already in; the rest are open.
 
 | # | Item | Status |
 |---|---|---|
-| 12 | The menu screen does not look good | `blocked` |
-| 13 | The home glyph is not good enough | `blocked` |
-| 14 | The app has a design language but no art | `blocked` |
+| 12 | The menu screen does not look good | `done` |
+| 13 | The home glyph is not good enough | `done` |
+| 14 | The app has a design language but no art | `doing` |
 | 15 | Use the real GitHub mark | `done` |
-| 16 | A README and a repo About that people can find | `todo` |
+| 16 | A README and a repo About that people can find | `doing` |
 | 17 | Drop the saved-game caption under "Continue game" | `done` |
 | 18 | The back gesture leaves the app instead of going back | `done` |
 | 19 | Raise the player cap from 10 to 20 | `todo` |
@@ -276,55 +276,90 @@ to settle on the spot and are already in; the rest are open.
 | 21 | Haptics | `done` |
 | 22 | Animations | `done` (Android) |
 
-Items 12, 13 and 14 are **one artifact, not three**. They are all asking the
+Items 12, 13 and 14 were **one artifact, not three**. They were all asking the
 same question — what this app should look like — and answering them separately
-would mean three rounds of review on choices that have to agree with each other.
-One page, showing several whole home screens, several home glyphs and a set of
-art assets together, so the input can be given on all of them at once.
+would have meant three rounds of review on choices that have to agree with each
+other. One page, showing three whole home screens, five home glyphs and six art
+pieces together, so the input could be given on all of them at once.
+
+It worked: one reading settled all three. **Menu A and the cross**, with the
+rest of the art set still to be ruled on.
+
+The page is at
+<https://claude.ai/artifact/DxUxDmoqXknfjvHaq9sUFp>.
 
 ---
 
-## 12. The menu screen does not look good — `blocked`
+## 12. The menu screen does not look good — `done`
 
-Needs a decision. The current menu is four stacked buttons, a title and a
-footer: correct, legible, and dull. It is also the first thing anybody sees.
+**A, the dealt hand**, was chosen from three and is in on both builds.
 
-To put in the artifact: several complete home screens, far enough apart to be a
-real choice rather than three versions of the same idea. Each has to stay inside
-the Arcade language — flat fills, 2.5dp black keylines, hard offset shadows with
-no blur, black text on every coloured fill — because the other fourteen screens
-are built from it and a menu that abandons it would look like a different app.
+The diagnosis in the original note held all the way through: the thing wrong
+with the menu was never the layout, it was item 14. There was nothing to look
+at. So the fix is mostly art — a hand of three cards with one of them not like
+the others — and only two changes to the layout itself:
 
-Worth saying plainly: the thing wrong with the menu is not the layout, it is
-item 14. There is nothing to look at.
+- **Settings and Exit share a row.** Both are doors *out* of the menu rather
+  than ways into a game, and giving each a full-width slab was a large part of
+  what made the front door read as a list of four equal things.
+- **A label above the title and a caption under the art.** Two lines of the
+  small uppercase label that the rest of the app uses, which is what turns a
+  stack of controls into something composed.
 
-## 13. The home glyph is not good enough — `blocked`
+Two things about the build worth keeping:
 
-The home button on every in-round screen is `⌂`, U+2302 HOUSE. It was chosen
-because it needed no asset, and it shows: it is a typographic character, it
-renders differently on every device, and at 40dp it reads as a small shed.
+- **The art carries the layout's weight, not a spacer.** The menu cannot scroll
+  — inside a `verticalScroll` the available height is infinite, a weight
+  measures to nothing, and the footer ends up stranded halfway up a tall phone
+  — so something has to absorb the slack. Making it the hand puts the priority
+  in the right order: on a short screen or at a very large font the art is what
+  gives way, never a button or the footer. It clips from the top, so what is
+  lost is the cards' shoulders and they read as rising off the bottom edge,
+  which is how they are drawn anyway.
+- **The cards are sized from the width, not in fixed dp.** Each takes a third of
+  the row and derives its height from the card proportion, so the hand holds
+  together from a 320dp phone to a tablet. Laying it out at absolute offsets,
+  which is how it was drawn on the review page, would have clipped on anything
+  narrow.
 
-To put in the same artifact: a few replacements, drawn rather than typed, as
-vector paths that can go straight into a drawable and an SVG the way the GitHub
-mark now does. Candidates worth drawing are a house, a door, an arrow out, and
-a cross — the last two being honest about what the button does, which is leave
-the round rather than go to a home screen.
+The web has no Exit, so its lower row is Settings alone. That is not an
+oversight: a tab closes itself.
 
-## 14. The app has a design language but no art — `blocked`
+## 13. The home glyph is not good enough — `done`
 
-The real one. There is a consistent visual system and nothing inside it: no
-illustration, no texture, no character, nothing on an empty state, nothing on
-the result screen when a side wins. Every screen is type and rectangles.
+**The cross.** Drawn, as a vector drawable on Android and the identical path
+inline on the web, the way the GitHub mark is.
 
-To put in the same artifact: a set of art assets that could actually be used,
-not a mood board. Each as flat vector in the Arcade palette, so it ships as a
-drawable and an SVG from one source:
+Of the five on the page it is the only one that cannot be misread, and it is
+honest about what the button does: it does not go to a home screen, it asks
+whether to end the round. The house candidates were the better *drawings* and
+the arrow said the right thing, but the arrow was three strokes in a 22px box
+and the house still invited "this takes me somewhere".
 
-- something for the menu, which is mostly empty ground today;
-- a mark for each side — innocents and impostors — for the result screen;
-- something for "no saved games" and the other empty states;
-- a small set of card or table motifs that can sit behind or beside content
-  without competing with it.
+The one measurement that matters, now written into `CONTRIBUTING.md`: **stroke 3
+in a 24 viewport placed at 20dp is exactly the 2.5dp keyline every border in the
+app uses.** Scale the two together or the glyph reads as a different language
+from the square it sits in. The first draft of this followed the review page's
+proportions — stroke 3 in a 48 viewBox at 22px — which works out at 1.4dp and
+would have looked like a hairline next to its own border.
+
+`ArcadeSquareButton` keeps its typed glyph and is still used for the steppers
+and the back chevron. The chevron is a different button: it goes back *within*
+the app rather than out of a round, and nothing is wrong with it.
+
+## 14. The app has a design language but no art — `doing`
+
+The menu's piece is in: a hand of three cards, one marked. The other four are
+drawn and on the review page but not ruled on:
+
+- **a mark for each side**, innocents and impostors, for the result screen —
+  the same drawing with one disc filled differently, which is why they read as
+  a pair and survive being shrunk to a chip;
+- **an empty state**, three slots in the spent colour with no shadow, which is
+  the app's own state rule drawn out rather than a new idea;
+- **the same marks in spent**, for an empty roster or a category with no words;
+- **a scattered-card motif**, keyline only and filled with the ground itself, to
+  sit behind content without competing with the type over it.
 
 ## 15. Use the real GitHub mark — `done`
 
@@ -347,9 +382,9 @@ Somebody searching for an impostor party game should reach this repository. That
 is two separate pieces of work:
 
 - **The About and topics**, which is what GitHub search and the topic pages
-  actually index. One sentence, and topics along the lines of `party-game`,
-  `social-deduction`, `android`, `jetpack-compose`, `kotlin`, `impostor`,
-  `spyfall`.
+  actually index. **Done.** The description was already written; the seven
+  topics are now on — `party-game`, `social-deduction`, `android`,
+  `jetpack-compose`, `kotlin`, `impostor`, `spyfall`.
 - **The README**, which is what decides whether somebody who arrives stays.
   It currently opens with how the project is built. It should open with what the
   game is, a screenshot, and the two ways to play — the Pages link needs no
@@ -361,8 +396,12 @@ of people will type. Both belong in the prose, which is also why neither should
 be stuffed — a README that reads as written for a search engine puts off the
 person who actually arrived.
 
-Blocked on nothing, but worth doing after item 12, so the screenshot is of the
-menu we mean to keep.
+**That note contradicts `CONTRIBUTING.md`**, which says plainly: spelling is
+impostor throughout, never "imposter". One of the two has to give, and it is a
+decision rather than a tidy-up — so the prose is unchanged until it is made.
+
+**What is left is the screenshot**, which needs the new menu photographed on a
+device. Item 12 is in, so nothing blocks it but a running phone.
 
 ## 17. Drop the saved-game caption under "Continue game" — `done`
 

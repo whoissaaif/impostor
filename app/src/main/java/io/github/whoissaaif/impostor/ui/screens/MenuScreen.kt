@@ -2,22 +2,38 @@ package io.github.whoissaaif.impostor.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import io.github.whoissaaif.impostor.BuildConfig
 import io.github.whoissaaif.impostor.ui.GameViewModel
 import io.github.whoissaaif.impostor.ui.components.ArcadeButton
+import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.GitHubMark
+import io.github.whoissaaif.impostor.ui.components.offsetShadow
 import io.github.whoissaaif.impostor.ui.theme.Arcade
+import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
+import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
@@ -31,21 +47,26 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
  * round N", and nothing offered to start again. Starting again is now one tap,
  * and it costs nothing — a new game is a new board beside the old one rather
  * than the old one wiped.
+ *
+ * What was wrong with this screen was never the layout: there was nothing to
+ * look at. The hand of cards is the fix, and it does the work the four stacked
+ * buttons were being asked to do on their own.
  */
 @Composable
 fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
     val context = LocalContext.current
 
-    // Not scrollable, so the footer can be pushed to the bottom of the screen
-    // with a weighted spacer. Inside a verticalScroll the available height is
-    // infinite, a weight measures to nothing, and the mark ends up stranded
-    // halfway up a tall phone with a field of empty ground beneath it.
+    // Not scrollable, so the footer sits on the bottom edge. Inside a
+    // verticalScroll the available height is infinite, a weight measures to
+    // nothing, and the mark ends up stranded halfway up a tall phone.
     //
-    // Safe here because the menu is six fixed rows that cannot grow. If a very
-    // large font does overflow it, the weight collapses to zero first and the
-    // footer is what goes off the bottom — the version and a link, rather than
-    // any of the four buttons.
+    // The art carries the weight rather than a bare spacer, which puts the
+    // priority in the right order: on a short screen or at a very large font
+    // the hand is what gives way, never a button or the footer. It clips from
+    // the top, so what is lost is the cards' shoulders and they read as rising
+    // off the bottom edge — which is how they are drawn anyway.
     ArcadeScreen(scrollable = false) {
+        ArcadeSectionLabel("A party game for 3\u201310")
         Text("Impostor", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
         Text(
             "One phone. One secret word. Someone at this table does not have it.",
@@ -53,7 +74,9 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
             color = ArcadeMuted,
         )
 
-        Spacer(Modifier.height(Arcade.GapSmall))
+        DealtHand(modifier = Modifier.weight(1f))
+        ArcadeSectionLabel("One of these is not like the others")
+
         ArcadeButton(
             text = "New game",
             onClick = vm::newGame,
@@ -69,22 +92,24 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
             color = ArcadeInfo,
             modifier = Modifier.fillMaxWidth(),
         )
+        // Paired on one row: both are doors out of the menu rather than ways
+        // into a game, and giving each a full-width slab of its own was what
+        // made the front door read as a list of four equal things.
+        Row(horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall)) {
+            ArcadeButton(
+                text = "Settings",
+                onClick = vm::openSettings,
+                color = ArcadePaper,
+                modifier = Modifier.weight(1f),
+            )
+            ArcadeButton(
+                text = "Exit",
+                onClick = onExit,
+                color = ArcadePaper,
+                modifier = Modifier.weight(1f),
+            )
+        }
 
-        Spacer(Modifier.height(Arcade.GapSmall))
-        ArcadeButton(
-            text = "Settings",
-            onClick = vm::openSettings,
-            color = ArcadePaper,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        ArcadeButton(
-            text = "Exit",
-            onClick = onExit,
-            color = ArcadePaper,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "v${BuildConfig.VERSION_NAME}",
@@ -93,6 +118,65 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             GitHubMark(onClick = { openRepository(context) })
+        }
+    }
+}
+
+/**
+ * A hand of three cards, one of them not like the others.
+ *
+ * Sized from the width rather than in fixed dp, so it holds together from a
+ * 320dp phone to a tablet: each card takes a third of the row and derives its
+ * height from the card proportion. The middle one is lifted and the outer two
+ * are turned a few degrees, which is the difference between a hand and three
+ * rectangles in a row.
+ */
+@Composable
+private fun DealtHand(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+            horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            HandCard(turn = -11f, lift = 0.dp, fill = ArcadePaper)
+            HandCard(turn = -2f, lift = 14.dp, fill = ArcadePaper)
+            HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
+        }
+    }
+}
+
+/**
+ * One card of the hand.
+ *
+ * [turn] goes on a `graphicsLayer`, which draws the keyline and the hard shadow
+ * turned with it: a shadow that stayed square under a tilted card would read as
+ * a drop shadow, which is the one thing this language does not have.
+ */
+@Composable
+private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, marked: Boolean = false) {
+    val shape = MaterialTheme.shapes.medium
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .aspectRatio(0.72f)
+            .offset(y = -lift)
+            .graphicsLayer { rotationZ = turn }
+            .offsetShadow(shape)
+            .clip(shape)
+            .background(fill)
+            .border(Arcade.Keyline, ArcadeInk, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (marked) {
+            Box(
+                Modifier
+                    .fillMaxWidth(0.4f)
+                    .aspectRatio(1f)
+                    .clip(CircleShape)
+                    .background(ArcadeDanger)
+                    .border(Arcade.Keyline, ArcadeInk, CircleShape),
+            )
         }
     }
 }

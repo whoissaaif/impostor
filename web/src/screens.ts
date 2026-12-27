@@ -67,7 +67,24 @@ const act = (action: string, arg?: string | number): string =>
  * header happened to end.
  */
 const homeButton = (label = 'Leave this round', action = 'leave-ask'): string =>
-  `<div class="row"><button class="square" ${act(action)} aria-label="${esc(label)}">&#8962;</button></div>`;
+  `<div class="row"><button class="square" ${act(action)} aria-label="${esc(label)}">${LEAVE_MARK}</button></div>`;
+
+/**
+ * The way out of a round, drawn rather than typed.
+ *
+ * It replaced U+2302 HOUSE, which rendered differently on every device and read
+ * as a small shed at 40px. A cross because it is honest about what the button
+ * does: it ends the round rather than going to a home screen.
+ *
+ * Stroke 3 in a 24 viewBox placed at 20px is exactly the 2.5px keyline every
+ * border uses. The two scale together or the glyph reads as a different
+ * language from the square it sits in. Marked decorative: the button carries
+ * the spoken label, as every other icon here does.
+ */
+const LEAVE_MARK =
+  '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+  '<g stroke="currentColor" stroke-width="3" stroke-linecap="square">' +
+  '<path d="M5 5 L19 19"/><path d="M19 5 L5 19"/></g></svg>';
 
 /**
  * A link to the repository, drawn rather than imported.
@@ -156,9 +173,22 @@ export function menuScreen(_s: Session): string {
   // caption under it spends two rows of the front door explaining an absence;
   // the list itself says "no saved games" in the one place somebody looking
   // for a saved game will actually go.
+  //
+  // What was wrong with this screen was never the layout: there was nothing to
+  // look at. The hand of cards is the fix. Sized from the width rather than in
+  // fixed pixels, so it holds together from a narrow phone to the 460px cap.
+  //
+  // No Exit here, and that is not an oversight: a tab closes itself.
   return `
+    <p class="label">A party game for 3&ndash;10</p>
     <h1>Impostor</h1>
     <p class="lede">One device. One secret word. Someone here does not have it.</p>
+    <div class="hand" aria-hidden="true">
+      <div></div>
+      <div></div>
+      <div><span class="dot"></span></div>
+    </div>
+    <p class="label">One of these is not like the others</p>
     <button class="wide" ${act('new-game')}>New game</button>
     <button class="info wide" ${act('continue')}>Continue game</button>
     <button class="paper wide" ${act('settings')}>Settings</button>

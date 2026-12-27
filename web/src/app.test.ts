@@ -153,6 +153,17 @@ describe('the menu and the saved games', () => {
     expect(mark.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('puts something on the front door to look at, and hides it from readers', async () => {
+    await reload();
+    // The menu was correct, legible and empty. The hand of cards is the art,
+    // and it is decoration: it must not announce as three blank groups.
+    const hand = app().querySelector('.hand');
+    expect(hand).not.toBeNull();
+    expect(hand!.getAttribute('aria-hidden')).toBe('true');
+    expect(hand!.children).toHaveLength(3);
+    expect(hand!.querySelector('.dot')).not.toBeNull();
+  });
+
   it('names a new game, and saves it once it is dealt', () => {
     expect(page()).toContain('New game');
     expect((all('game-name')[0] as HTMLInputElement).value).toBe('Game 1');
@@ -355,6 +366,18 @@ describe('leaving a round', () => {
     // The result screen is over, so its home goes straight to the menu.
     expect(has('leave-ask')).toBe(false);
     expect(has('menu')).toBe(true);
+  });
+
+  it('leaves by a drawn mark, not a typographic character', () => {
+    dealAndStop();
+    const home = live('leave-ask')[0] as HTMLButtonElement;
+    // U+2302 HOUSE rendered differently on every device and read as a small
+    // shed at 40px. The cross is a path, and it carries the label on the
+    // button rather than in the glyph, which announces as nothing useful.
+    expect(home.textContent).not.toContain('\u2302');
+    expect(home.querySelector('svg')).not.toBeNull();
+    expect(home.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
+    expect(home.getAttribute('aria-label')).toBe('Leave this round');
   });
 
   it('asks first, and keeps playing when told to', () => {

@@ -3,6 +3,7 @@ package io.github.whoissaaif.impostor.ui.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,8 +15,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
@@ -175,6 +179,54 @@ fun ArcadeSwitch(
                 .clip(RoundedCornerShape(4.dp))
                 .background(ArcadePaper)
                 .border(2.dp, ArcadeInk, RoundedCornerShape(4.dp)),
+        )
+    }
+}
+
+/**
+ * The same square as [ArcadeSquareButton], carrying a drawn mark instead of a
+ * typed character.
+ *
+ * The home button used to be U+2302 HOUSE, which needed no asset and showed it:
+ * a typographic character renders differently on every device and read as a
+ * small shed at 40dp. A drawn path is the same thing the GitHub mark now does.
+ *
+ * The glyph is decorative and the button carries the spoken label, the same
+ * arrangement every other icon in the app uses: a bare cross announces as
+ * nothing useful.
+ */
+@Composable
+fun ArcadeIconButton(
+    icon: Painter,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    glyphSize: Dp = 20.dp,
+) {
+    val shape = MaterialTheme.shapes.extraSmall
+    val interaction = remember { MutableInteractionSource() }
+    val travel = pressTravel(interaction, Arcade.ShadowOffsetSmall)
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .offset(x = travel, y = travel)
+            .clip(shape)
+            .background(ArcadePaper)
+            .border(Arcade.Keyline, ArcadeInk, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = icon,
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(ArcadeInk),
+            modifier = Modifier.size(glyphSize),
         )
     }
 }
