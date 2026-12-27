@@ -30,14 +30,14 @@ import io.github.whoissaaif.impostor.ui.components.HoldToReveal
 import io.github.whoissaaif.impostor.ui.components.RevealCardFace
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
-import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
+import io.github.whoissaaif.impostor.ui.theme.ArcadeDangerInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
 import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSpent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSpentInk
-import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
+import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccessInk
 
 /**
  * The deal. Cards lie face down; each player taps their own, holds it to read
@@ -142,34 +142,27 @@ fun RevealCardScreen(vm: GameViewModel, state: RoundState, playerId: Int) {
         ) {
             if (word != null) {
                 RevealCardFace(
-                    label = "Your word",
+                    role = "Innocent",
+                    roleColor = ArcadeSuccessInk,
                     headline = word,
-                    body = "Everyone has this except the impostor" +
-                        if (state.settings.impostorCount > 1) "s." else ".",
-                    fill = ArcadeSuccess,
                 )
             } else {
                 RevealCardFace(
-                    label = "You are the",
-                    headline = "IMPOSTOR",
-                    body = "Everyone else shares a word. Work out what it is " +
-                        "without giving yourself away.",
-                    fill = ArcadeDanger,
+                    role = "Impostor",
+                    roleColor = ArcadeDangerInk,
+                    // The hint sits where everybody else's word sits. With the
+                    // sentence that used to fill this space gone, a card with
+                    // an empty middle is not the same object as a card with a
+                    // word in it, and the two have to match.
+                    // Capitalised, because it now sits where the word sits
+                    // on every other card and the hints are stored lower
+                    // case. Two cards meant to be the same object cannot
+                    // differ by the case of their one big word.
+                    headline = hint?.replaceFirstChar { it.uppercase() } ?: "No hint",
                 ) {
-                    // Both notes live on the card rather than under it. Loose
-                    // panels below would have to be covered separately, and
-                    // the partner list in particular is the tell: only an
-                    // impostor has one, so a glimpse of it names them without
-                    // the word ever being shown.
-                    CardNote(
-                        label = "Your only hint",
-                        value = hint ?: "None — the table turned hints off",
-                        spent = hint == null,
-                    )
                     if (partners.isNotEmpty()) {
-                        Spacer(Modifier.height(Arcade.GapSmall))
                         CardNote(
-                            label = if (partners.size > 1) "With you" else "With you",
+                            label = "With you",
                             value = partners.joinToString(" \u00b7 "),
                         )
                     }

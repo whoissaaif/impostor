@@ -611,29 +611,28 @@ export function revealCardScreen(s: Session, r: RoundState, playerId: number): s
   // have to be kept is the accessibility tree: `inert` takes the face that is
   // turned away out of it, and out of the tab order, so a covered card is not
   // read aloud to the room off a screen that looks blank.
+  // The card is paper whatever the role. A card that fills the screen with a
+  // flat colour turns the device into a lamp the colour of the role, and this
+  // game is played in the dark: pink light on somebody's face names the
+  // impostor to anybody watching them rather than the screen. The role lives
+  // in the text instead, which is a fraction of the light.
+  //
+  // Both faces are the same object — role at the head, the one thing that
+  // player knows in the middle — because a glance from across the table reads
+  // position before it reads anything else.
   const face =
     word !== null
-      ? `<div class="flip-face flip-front success">
-          <span class="label">Your word</span>
-          <div class="flip-middle"><div class="big">${esc(word)}</div>
-            <p>Everyone has this except the impostor${
-              r.settings.impostorCount > 1 ? 's' : ''
-            }.</p></div>
+      ? `<div class="flip-face flip-front">
+          <span class="role good">Innocent</span>
+          <div class="flip-middle"><div class="big">${esc(word)}</div></div>
           <div class="flip-foot"></div>
         </div>`
-      : `<div class="flip-face flip-front danger">
-          <span class="label">You are the</span>
-          <div class="flip-middle"><div class="big">IMPOSTOR</div>
-            <p>Everyone else shares a word. Work out what it is without giving
-              yourself away.</p></div>
+      : `<div class="flip-face flip-front">
+          <span class="role bad">Impostor</span>
+          <div class="flip-middle"><div class="big">${esc(
+            hint ? hint[0]!.toUpperCase() + hint.slice(1) : 'No hint',
+          )}</div></div>
           <div class="flip-foot">
-            ${
-              hint
-                ? `<div class="note"><span class="label">Your only hint</span>
-                    <div class="note-value">${esc(hint)}</div></div>`
-                : `<div class="note spent"><span class="label">Your only hint</span>
-                    <div class="note-value">None &mdash; the table turned hints off</div></div>`
-            }
             ${
               partners.length > 0
                 ? `<div class="note"><span class="label">With you</span>

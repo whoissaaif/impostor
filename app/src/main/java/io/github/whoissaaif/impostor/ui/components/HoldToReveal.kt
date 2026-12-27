@@ -230,33 +230,37 @@ private fun FaceDownCard() {
 }
 
 /**
- * The face of a dealt card: a label at the head, the thing itself in the
- * middle, and whatever else the role carries at the foot.
+ * The face of a dealt card: the role at the head, the one thing that player
+ * knows in the middle, and whatever else they carry at the foot.
  *
- * Shared by both roles so the two cards are the same object in two colours.
- * The word and the word IMPOSTOR sit in exactly the same place, which matters
- * at a table: a glance from across it reads the position before the colour,
- * and two cards whose big text sat at different heights would be tellable
- * apart from a seat away.
+ * **The card is paper, whatever the role.** A card that fills the screen with
+ * a flat colour turns the phone into a lamp the colour of the role, and this
+ * game is played in the dark: pink light on somebody's face names the
+ * impostor to anybody watching them rather than the screen. The role lives in
+ * the text instead, which is a fraction of the light.
+ *
+ * Shared by both roles so the two cards are the same object. [role] and
+ * [headline] sit in exactly the same place on each: a glance from across the
+ * table reads position before it reads anything else, and two cards whose
+ * text sat at different heights would be tellable apart from a seat away.
  */
 @Composable
 fun RevealCardFace(
-    label: String,
+    role: String,
+    roleColor: androidx.compose.ui.graphics.Color,
     headline: String,
-    body: String,
-    fill: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
     foot: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    CardFace(modifier = modifier, fill = fill) {
+    CardFace(modifier = modifier) {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = ArcadeInk,
+                role.uppercase(),
+                style = MaterialTheme.typography.titleLarge,
+                color = roleColor,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
             )
@@ -264,13 +268,6 @@ fun RevealCardFace(
             Text(
                 headline,
                 style = MaterialTheme.typography.displayMedium,
-                color = ArcadeInk,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Arcade.GapSmall))
-            Text(
-                body,
-                style = MaterialTheme.typography.bodyMedium,
                 color = ArcadeInk,
                 textAlign = TextAlign.Center,
             )
@@ -290,12 +287,7 @@ private fun HoldToRevealPreview() {
                 .padding(Arcade.ScreenPadding),
         ) {
             HoldToReveal(onFirstLook = {}) {
-                RevealCardFace(
-                    label = "Your word",
-                    headline = "Coffee",
-                    body = "Everyone has this except the impostor.",
-                    fill = ArcadeSuccess,
-                )
+                RevealCardFace(role = "Innocent", roleColor = ArcadeSuccess, headline = "Coffee")
             }
         }
     }

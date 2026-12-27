@@ -881,6 +881,39 @@ reading over your shoulder first." under the reveal's confirm button. The
 button is dead until the card has been read, which already says the first of
 them. A decision rather than work.
 
+## 24. The reveal card lights up the room — `done`
+
+A card that fills the screen with a flat colour turns the phone into a lamp
+the colour of the role. Played in the dark — which is when this game is
+usually played — pink light on somebody's face names the impostor to anybody
+watching them rather than the screen, from across the table, without the card
+ever being turned towards them.
+
+That is a worse leak than the one the face-down card was built to stop. The
+cover protects the card from being read; nothing protected the reader's face.
+
+So the fill comes off: both cards are paper, like every other surface in the
+app. The role moves into the text, which is a fraction of the light —
+**Innocent** in green, **Impostor** in red.
+
+Two sentences go with it, both asked for and both earned: "Everyone has this
+except the impostors." and "Everyone else shares a word. Work out what it is
+without giving yourself away." They explain the rules of the game on the one
+screen whose reader already knows them.
+
+**What goes where.** The two cards have to stay the same shape, or they are
+tellable apart at a glance from a seat away — so the role sits at the head of
+both, and the middle of both carries the one thing that player knows:
+
+- **Innocent** — the role in green, the secret word in the middle.
+- **Impostor** — the role in red, the hint in the middle, where the word is
+  on everybody else's card. "No hint" when the table has them off. Partners,
+  if any, stay as a note at the foot.
+
+The hint moving up is a consequence rather than a choice: with the sentence
+under it gone, a card with its middle empty and a note at the bottom is not
+the same object as a card with a word in the middle.
+
 ## Build order, round one
 
 How it was actually done, which is the order that was planned.

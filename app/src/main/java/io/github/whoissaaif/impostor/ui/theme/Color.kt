@@ -33,12 +33,23 @@ val ArcadeAccent = Color(0xFFFFD93D)
 
 /** Impostor, elimination, anything with teeth. */
 val ArcadeDanger = Color(0xFFFF5376)
+val ArcadeDangerInk = Color(0xFFD6264A)
 
 /** Laps, counts, neutral information. */
 val ArcadeInfo = Color(0xFF7DD3FC)
 
 /** Innocents, a win, a correct guess. */
 val ArcadeSuccess = Color(0xFF3CCB7F)
+
+/**
+ * The same two signals, dark enough to be read as text on paper.
+ *
+ * [ArcadeSuccess] and [ArcadeDanger] are fills: the language puts black text
+ * on them and they are chosen to be bright behind it. Turned round and used
+ * as ink on paper they are roughly 2:1 and 3:1, which is unreadable and
+ * borderline. These are the same hues taken down to about 4.6:1 and 5:1.
+ */
+val ArcadeSuccessInk = Color(0xFF1F8A57)
 
 /**
  * Every fill in this theme is light enough to take black text, so every `on*`

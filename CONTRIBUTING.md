@@ -251,6 +251,29 @@ What does not go is the one piece of text that tells the table whose turn it
 is. The reveal card and the ballot both carry a name, and neither name is
 decoration — it is the only thing saying who should be holding the phone.
 
+### Colour on a secret screen
+
+**The reveal card is paper, whatever the role.** A card that fills the screen
+with a flat colour turns the phone into a lamp the colour of the role, and
+this game is played in the dark. Pink light on somebody's face names the
+impostor to anybody watching the player rather than the screen, from across
+the table, without the card ever being turned towards them. That is a worse
+leak than the one the face-down cover was built to stop: the cover protects
+the card from being read, and nothing protected the reader's face.
+
+The role lives in the text instead, which is a fraction of the light. Both
+cards are the same object — role at the head, the one thing that player knows
+in the middle — because a glance from a seat away reads position before it
+reads anything else, and two cards whose text sat at different heights would
+be tellable apart without being read at all.
+
+**Signal colours as ink.** `ArcadeSuccess` and `ArcadeDanger` are fills: the
+language puts black text on them, and they are chosen to be bright behind it.
+Turned round and used as ink on paper they come out at roughly 2:1 and 3:1,
+which is unreadable and borderline. `ArcadeSuccessInk` and `ArcadeDangerInk`
+are the same hues taken down to about 4.6:1 and 5:1. Use the Ink pair for
+text and the plain pair for fills; never the other way round.
+
 ### The reveal card
 
 It is a card, at a card's proportion, turning about its own axis — not a panel

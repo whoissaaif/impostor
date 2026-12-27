@@ -436,7 +436,7 @@ describe('leaving a round', () => {
     for (let card = 0; card < 5 && shown === null; card++) {
       click('open');
       holdCard();
-      shown = app().querySelector('.flip-front.success .big')?.textContent?.trim() ?? null;
+      shown = app().querySelector('.flip-front .role.good')?.parentElement?.querySelector('.big')?.textContent?.trim() ?? null;
       releaseCard();
       click('seen');
     }
@@ -470,17 +470,20 @@ describe('the face-down reveal card', () => {
     const back = app().querySelector<HTMLElement>('.flip-back')!;
     const front = app().querySelector<HTMLElement>('.flip-front')!;
     expect(back.textContent).toContain('Hold to reveal');
-    expect(back.textContent).not.toContain('Your word');
-    expect(back.textContent).not.toContain('You are the');
-    expect(secret()).toMatch(/Your word|You are the/);
+    expect(back.textContent).not.toContain('Innocent');
+    expect(back.textContent).not.toContain('Impostor');
+    expect(secret()).toMatch(/Innocent|Impostor/);
     expect(front.hasAttribute('inert')).toBe(true);
     expect(front.getAttribute('aria-hidden')).toBe('true');
     expect(back.hasAttribute('inert')).toBe(false);
 
-    // The reveal cards are coloured by role, so a back that borrowed the
-    // card's own fill would name the impostor before a word was read.
-    expect(back.className).not.toContain('success');
-    expect(back.className).not.toContain('danger');
+    // No face carries a role-coloured fill at all any more: a screenful of
+    // flat colour lights the reader's face in a dark room. Check that stays
+    // true, on the back and on the front.
+    for (const face of [back, front]) {
+      expect(face.className).not.toContain('success');
+      expect(face.className).not.toContain('danger');
+    }
   });
 
   it('refuses to let a card be confirmed before it has been read', () => {
@@ -496,7 +499,7 @@ describe('the face-down reveal card', () => {
     openFirstCard();
     holdCard();
     expect(faceOf()).toBe('up');
-    expect(secret()).toMatch(/Your word|You are the/);
+    expect(secret()).toMatch(/Innocent|Impostor/);
     releaseCard();
     expect(faceOf()).toBe('down');
     // Released, but read: the card does not have to be held again to confirm.
@@ -610,7 +613,7 @@ describe('the page', () => {
     while (has('open')) {
       click('open');
       holdCard();
-      if (page().includes('You are the')) impostorCards += 1;
+      if (page().includes('Impostor')) impostorCards += 1;
       releaseCard();
       click('seen');
     }

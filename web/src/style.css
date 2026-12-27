@@ -503,6 +503,20 @@ input[type='text']:focus-visible {
   gap: 8px;
 }
 
+/* The role, at the head of both faces. Flat ink everywhere else in this app;
+   these two are the exception, because the colour they used to be is now
+   carried by two words instead of a screenful of light. */
+.role {
+  font-family: var(--display, inherit);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 1.1rem;
+}
+
+.role.good { color: #1f8a57; }
+.role.bad { color: #d6264a; }
+
 .hold-word {
   font-family: var(--display, inherit);
   font-weight: 700;
