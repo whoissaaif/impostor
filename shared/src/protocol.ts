@@ -20,8 +20,15 @@
  */
 import type { EndReason, Role, Winner } from './game/model';
 
-/** Bumped when a frame's shape changes. A tab open in a browser is an old client. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * Bumped when a frame's shape changes. A tab open in a browser is an old client.
+ *
+ * 2 added the clue log, the queue and the chat. The page and the room deploy
+ * separately — one to Pages, one to Workers — so there is always a window
+ * where they disagree, and a client drawing a field the room has never heard
+ * of fails by crashing rather than by saying so.
+ */
+export const PROTOCOL_VERSION = 2;
 
 // ------------------------------------------------------------------- phases
 
@@ -135,6 +142,44 @@ export interface SelfView {
  * extends it, the very same function serves an online client that does have a
  * "you". One screen, both modes.
  */
+/**
+ * One clue, as typed.
+ *
+ * Clues are the room's business and not the engine's: on a passed device they
+ * are spoken aloud and nothing records them, so `RoundState` has no place to
+ * put one. Keeping the transcript out here leaves the ruleset unchanged and
+ * means a clue can never affect a rule by accident.
+ */
+export interface ClueEntry {
+  /** 1-based, matching the phase's own lap number. */
+  readonly lap: number;
+  readonly playerId: number;
+  /** Empty when the clock ran out before anything was sent. */
+  readonly text: string;
+}
+
+/**
+ * Who a message is for.
+ *
+ * Assigned by the room from who is sending and what the round is doing, never
+ * by the sender — a dead player must not be able to post to the table by
+ * claiming a channel, and the one thing standing between them and the living
+ * is this field.
+ */
+export type Channel = 'table' | 'ghost' | 'impostor';
+
+/** One line of chat, already addressed. */
+export interface ChatEntry {
+  /** Counts up for the room's whole life, so order survives a reconnect. */
+  readonly id: number;
+  /** The speaker's seat, or -1 for a line said in the lobby. */
+  readonly playerId: number;
+  /** Carried rather than looked up, so a lobby line has a speaker too. */
+  readonly name: string;
+  readonly text: string;
+  readonly channel: Channel;
+}
+
 export interface TableView {
   /** Everyone, in seat order. */
   readonly table: readonly TableEntry[];
@@ -143,6 +188,15 @@ export interface TableView {
   readonly secondsLeft: number | null;
   /** Which round of the evening this is. Zero when nobody is counting. */
   readonly roundNumber: number;
+  /** Every clue typed so far this round, oldest first. */
+  readonly clues: readonly ClueEntry[];
+  /**
+   * Whose turn it is to type, or null when the round is not on a clue lap.
+   *
+   * The whole table sees this, because a queue nobody can see is a queue
+   * everybody talks over.
+   */
+  readonly speaking: number | null;
 
   /**
    * The two house rules a screen needs to word itself, and nothing else from
@@ -196,6 +250,8 @@ export interface PlayerView extends TableView {
 export interface RoomFacts {
   /** Player ids currently connected. Absent means "all of them", for local play. */
   readonly connected?: ReadonlySet<number>;
+  readonly clues?: readonly ClueEntry[];
+  readonly speaking?: number | null;
   readonly secondsLeft?: number | null;
   /**
    * Which round of the evening this is, counted by whoever is keeping score.
@@ -275,6 +331,16 @@ export interface RoomView {
   /** How the previous round went, or null before the first one. */
   readonly lastResult: LastResult | null;
   /**
+   * The chat this member is allowed to read, oldest first.
+   *
+   * On the room rather than the round, because it starts in the lobby and the
+   * round is deleted the moment a result goes up. Filtered before it is sent,
+   * not when it is drawn: a ghost's line is not in a living player's frame at
+   * all, so there is nothing on their device to find. Same reason the impostor
+   * is never sent the word.
+   */
+  readonly chat: readonly ChatEntry[];
+  /**
    * This member's view of the round in progress, or null in the lobby.
    *
    * Null is the lobby. There is no separate stage field, because a second way
@@ -334,6 +400,13 @@ export type Intent =
   | { readonly t: 'seen' }
   | { readonly t: 'vote'; readonly suspectId: number }
   | { readonly t: 'guess'; readonly text: string }
+  /** This player's clue for the lap. Only from whoever the queue is on. */
+  | { readonly t: 'clue'; readonly text: string }
+  /**
+   * A line of chat. The sender does not say who it is for: the room works
+   * that out from whether they are alive, and refuses to be told.
+   */
+  | { readonly t: 'say'; readonly text: string }
   /** Host-only, and only where a verdict screen waits on a human. */
   | { readonly t: 'next' }
   | { readonly t: 'pong' };
@@ -348,6 +421,7 @@ export type ErrorCode =
   /** Sent before `join`, or with a token the room does not hold. */
   | 'NOT_JOINED'
   | 'NOT_YOUR_TURN'
+  | 'TOO_LONG'
   | 'WRONG_PHASE'
   | 'NOT_HOST'
   /** The ruleset refused it. The detail is the engine's own message. */

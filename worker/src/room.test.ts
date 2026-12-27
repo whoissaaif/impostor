@@ -637,6 +637,25 @@ const ring = (): void => {
   h.room.onAlarm();
 };
 
+/**
+ * Rings until the current lap is over, forfeiting every turn.
+ *
+ * A lap is a queue of turns now, not one timer, so ending one takes as many
+ * alarms as there are living players. The count is read from the room rather
+ * than written here, so a test that changes the roster does not quietly stop
+ * testing what it says it does.
+ */
+const ringLap = (): void => {
+  const was = h.record.round?.phase;
+  if (was?.kind !== 'clue') throw new Error(`No lap running in ${phaseNow()}`);
+  for (let i = 0; i < 30; i += 1) {
+    ring();
+    const now = h.record.round?.phase;
+    if (now?.kind !== 'clue' || now.lap !== was.lap) return;
+  }
+  throw new Error('The lap never ended');
+};
+
 /** Four ready members, dealt and through the reveal, so the lap is on. */
 const clueing = (): FakeSock[] => {
   const socks = ['Aisha', 'Ben', 'Carla', 'Dev'].map((n) => h.ready(n));
@@ -770,12 +789,12 @@ describe('the clue lap and the discussion', () => {
     const socks = clueing();
     expect(h.record.rules.clueLaps).toBe(2);
     expect(phaseNow()).toBe('clue');
-    ring();
+    ringLap();
     // Ending the first lap starts the second. A room set to two laps that went
     // straight to the discussion would be quietly playing a different game.
     expect(phaseNow()).toBe('clue');
     expect(h.record.round?.phase).toMatchObject({ lap: 2 });
-    ring();
+    ringLap();
     expect(phaseNow()).toBe('discussion');
     expect(socks[0]!.view().round?.phase.kind).toBe('discussion');
   });
@@ -783,17 +802,29 @@ describe('the clue lap and the discussion', () => {
   it('gives each lap its own deadline', () => {
     clueing();
     const first = h.record.deadline!;
-    ring();
+    ringLap();
     const second = h.record.deadline!;
     expect(first.lap).toBe(1);
     expect(second.lap).toBe(2);
     expect(second.at).toBeGreaterThan(first.at);
   });
 
+  it('gives each speaker their own, so one slow turn is not four', () => {
+    clueing();
+    const first = h.record.deadline!;
+    expect(first.turn).toBe(0);
+    ring();
+    const second = h.record.deadline!;
+    // Same phase, same lap, next player: without the turn on the deadline the
+    // alarm that forfeited the first would read as current during the second.
+    expect(second).toMatchObject({ phase: 'clue', lap: 1, turn: 1 });
+    expect(second.at).toBeGreaterThan(first.at);
+  });
+
   it('opens the vote when the discussion runs out', () => {
     clueing();
-    ring();
-    ring();
+    ringLap();
+    ringLap();
     expect(phaseNow()).toBe('discussion');
     ring();
     expect(phaseNow()).toBe('vote');
@@ -802,8 +833,8 @@ describe('the clue lap and the discussion', () => {
   it('drops an alarm that belongs to a phase already gone', () => {
     const socks = clueing();
     const stale = h.record.deadline!;
-    ring();
-    ring();
+    ringLap();
+    ringLap();
     expect(phaseNow()).toBe('discussion');
     // The first lap's alarm, arriving late, must not also end the discussion.
     h.room.onAlarm();
@@ -1091,5 +1122,234 @@ describe('what a round view carries', () => {
     // screens show it, so it travels with the rest of what they render.
     expect(socks[0]!.view().round?.roundNumber).toBe(1);
     expect(socks[0]!.view().roundNumber).toBe(1);
+  });
+});
+
+describe('typing the clues', () => {
+  /** Whoever the queue is on, and the socket that belongs to them. */
+  const onDeck = (socks: FakeSock[]): { seat: number; sock: FakeSock } => {
+    const seat = socks[0]!.view().round!.speaking!;
+    const token = h.record.seats[seat]!;
+    const sock = socks.find((s) => s.token === token)!;
+    return { seat, sock };
+  };
+
+  it('names one speaker at a time, and the whole table can see who', () => {
+    const socks = clueing();
+    const speaking = socks.map((s) => s.view().round?.speaking);
+    // Everybody sees the same queue: one nobody can see is one everybody
+    // talks over.
+    expect(new Set(speaking).size).toBe(1);
+    expect(speaking[0]).not.toBeNull();
+  });
+
+  it('refuses a clue from anybody but the speaker', () => {
+    const socks = clueing();
+    const { sock } = onDeck(socks);
+    const other = socks.find((s) => s !== sock)!;
+    h.send(other, { t: 'clue', text: 'Trunk' });
+    expect(other.errors()).toContain('NOT_YOUR_TURN');
+    expect(other.view().round?.clues ?? []).toHaveLength(0);
+  });
+
+  it('moves the queue on, and shows the clue to everybody', () => {
+    const socks = clueing();
+    const { seat, sock } = onDeck(socks);
+    h.send(sock, { t: 'clue', text: 'Trunk' });
+    for (const s of socks) {
+      expect(s.view().round?.clues).toMatchObject([{ lap: 1, playerId: seat, text: 'Trunk' }]);
+    }
+    expect(socks[0]!.view().round?.speaking).not.toBe(seat);
+  });
+
+  it('ends the lap once the last player has spoken, and not before', () => {
+    const socks = clueing();
+    for (let i = 0; i < socks.length; i += 1) {
+      expect(h.record.round?.phase).toMatchObject({ kind: 'clue', lap: 1 });
+      const { sock } = onDeck(socks);
+      h.send(sock, { t: 'clue', text: `Clue ${i}` });
+    }
+    // Four players, four clues, then lap two — the engine hears about the lap
+    // only when the queue runs out.
+    expect(h.record.round?.phase).toMatchObject({ kind: 'clue', lap: 2 });
+    expect(h.record.clues).toHaveLength(4);
+  });
+
+  it('forfeits a turn the clock runs out on, and says so to the table', () => {
+    const socks = clueing();
+    const { seat } = onDeck(socks);
+    ring();
+    // A blank clue is visible on purpose: saying nothing is information, and
+    // hiding it would reward a phone that has gone to sleep.
+    expect(socks[0]!.view().round?.clues).toMatchObject([{ playerId: seat, text: '' }]);
+    expect(socks[0]!.view().round?.speaking).not.toBe(seat);
+  });
+
+  it('gives the next player a full turn, not what was left of the last', () => {
+    const socks = clueing();
+    const { sock } = onDeck(socks);
+    h.clock += 20_000;
+    h.send(sock, { t: 'clue', text: 'Trunk' });
+    const left = socks[0]!.view().round!.secondsLeft!;
+    expect(left).toBeGreaterThan(25);
+  });
+
+  it('refuses a clue when no lap is running', () => {
+    const socks = ['Aisha', 'Ben', 'Carla'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'clue', text: 'Trunk' });
+    expect(socks[0]!.errors()).toContain('WRONG_PHASE');
+  });
+
+  it('starts each round on a clean page', () => {
+    // A room that has already played: last round's transcript still on it.
+    h = new Harness({
+      ...blankRoom('ABCD', 0),
+      clues: [{ lap: 1, playerId: 0, text: 'Trunk' }],
+      chat: [{ id: 1, playerId: 0, name: 'Aisha', text: 'gg', channel: 'table' }],
+      saidCount: 1,
+    });
+    const socks = ['Aisha', 'Ben', 'Carla'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'deal' });
+    // Last round's clues read as this round's, which is worse than no log.
+    expect(h.record.clues).toEqual([]);
+    expect(h.record.chat).toEqual([]);
+  });
+});
+
+describe('the chat, and who may read it', () => {
+  /**
+   * Plays a real round until somebody is out, and returns their socket.
+   *
+   * Deliberately the long way round. Writing `alive: false` into the record
+   * would test a state the room can never actually be in, and the thing being
+   * checked here is what the room does with a player the *rules* eliminated.
+   */
+  const sockOf = (socks: FakeSock[], seat: number): FakeSock =>
+    socks.find((x) => x.token === h.record.seats[seat])!;
+
+  /** Votes one player out and returns their socket, by the rules. */
+  const voteOut = (socks: FakeSock[], victim: number): FakeSock => {
+    while (h.record.round?.phase.kind === 'clue') ringLap();
+    ring(); // the discussion out
+    expect(phaseNow()).toBe('vote');
+    const living = h.record.round!.players.filter((p) => p.alive).map((p) => p.id);
+    // The victim votes elsewhere, because the engine refuses a self-vote.
+    h.send(sockOf(socks, victim), { t: 'vote', suspectId: living.find((id) => id !== victim)! });
+    for (const seat of living) {
+      if (seat !== victim) h.send(sockOf(socks, seat), { t: 'vote', suspectId: victim });
+    }
+    while (phaseNow() === 'elimination' || phaseNow() === 'tieVoided') ring();
+    expect(h.record.round?.players[victim]?.alive).toBe(false);
+    return sockOf(socks, victim);
+  };
+
+  /**
+   * Plays a real round until an *innocent* is out, and returns their socket.
+   *
+   * Deliberately the long way round, and deliberately an innocent: writing
+   * `alive: false` into the record would test a state the room can never be
+   * in, and voting out the impostor opens the final guess, which is a
+   * different channel and tested on its own below.
+   */
+  const ghosted = (socks: FakeSock[]): FakeSock => {
+    while (h.record.round === null || h.record.round.phase.kind === 'reveal') ring();
+    const innocent = h.record.round!.players.find((p) => p.role === 'INNOCENT')!;
+    return voteOut(socks, innocent.id);
+  };
+
+  it('carries a line from one member to all of them', () => {
+    const socks = ['Aisha', 'Ben', 'Carla'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'say', text: 'Waiting on Dan' });
+    for (const s of socks) {
+      expect(s.view().chat).toMatchObject([{ name: 'Aisha', text: 'Waiting on Dan' }]);
+    }
+  });
+
+  it('works in the lobby, where nobody has a seat yet', () => {
+    const socks = ['Aisha', 'Ben'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'say', text: 'Two minutes' });
+    expect(socks[1]!.view().chat[0]).toMatchObject({ playerId: -1, channel: 'table' });
+  });
+
+  it('never lets a ghost’s line reach a living player', () => {
+    const socks = clueing();
+    const ghost = ghosted(socks);
+    h.send(ghost, { t: 'say', text: 'Ben is the impostor' });
+
+    const theirs = ghost.view().chat;
+    expect(theirs).toMatchObject([{ channel: 'ghost', text: 'Ben is the impostor' }]);
+    // The point of the whole design: the line is not in a living player's
+    // frame at all, so there is nothing on their device to go looking for.
+    for (const s of socks) {
+      if (s === ghost) continue;
+      expect(s.view().chat).toEqual([]);
+      expect(JSON.stringify(s.view())).not.toContain('Ben is the impostor');
+    }
+  });
+
+  it('lets a ghost read the table, because watching is the deal', () => {
+    const socks = clueing();
+    const ghost = ghosted(socks);
+    const living = socks.find((s) => s !== ghost)!;
+    // The elimination puts the round back on a lap, and the table is quiet
+    // during one, so wait for the discussion before anybody says anything.
+    while (h.record.round?.phase.kind === 'clue') ringLap();
+    h.send(living, { t: 'say', text: 'Nobody say anything' });
+    expect(ghost.view().chat).toMatchObject([{ channel: 'table' }]);
+  });
+
+  it('decides the channel itself, and ignores a sender who claims one', () => {
+    const socks = clueing();
+    const ghost = ghosted(socks);
+    // A dead player posting to the living would hand the table back the one
+    // thing elimination takes away.
+    h.send(ghost, { t: 'say', text: 'Still here', channel: 'table' } as never);
+    expect(ghost.view().chat[0]).toMatchObject({ channel: 'ghost' });
+  });
+
+  it('keeps nothing from an empty line', () => {
+    const socks = ['Aisha', 'Ben'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'say', text: '   ' });
+    expect(socks[0]!.view().chat).toEqual([]);
+  });
+
+  it('caps a long line rather than refusing it', () => {
+    const socks = ['Aisha', 'Ben'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'say', text: 'x'.repeat(400) });
+    expect(socks[0]!.view().chat[0]!.text).toHaveLength(240);
+  });
+
+  it('opens a private channel to the impostors for the final guess', () => {
+    const socks = clueing();
+    while (h.record.round === null || h.record.round.phase.kind === 'reveal') ring();
+    const impostor = h.record.round!.players.find((p) => p.role === 'IMPOSTOR')!;
+    const caught = voteOut(socks, impostor.id);
+    expect(phaseNow()).toBe('finalGuess');
+
+    h.send(caught, { t: 'say', text: 'Elephant?' });
+    expect(caught.view().chat).toMatchObject([{ channel: 'impostor' }]);
+    // The one word the innocents must not read is the one being agreed on.
+    for (const s of socks) {
+      if (s === caught) continue;
+      expect(s.view().chat).toEqual([]);
+      expect(JSON.stringify(s.view())).not.toContain('Elephant?');
+    }
+  });
+});
+
+describe('when the table may talk', () => {
+  it('shuts the table up during a clue lap, because the lap is the talking', () => {
+    const socks = clueing();
+    h.send(socks[1]!, { t: 'say', text: 'I reckon it is Ben' });
+    expect(socks[1]!.errors()).toContain('WRONG_PHASE');
+    expect(socks[0]!.view().chat).toEqual([]);
+  });
+
+  it('opens it for the discussion', () => {
+    const socks = clueing();
+    while (h.record.round?.phase.kind === 'clue') ringLap();
+    expect(phaseNow()).toBe('discussion');
+    h.send(socks[1]!, { t: 'say', text: 'I reckon it is Ben' });
+    expect(socks[0]!.view().chat).toHaveLength(1);
   });
 });

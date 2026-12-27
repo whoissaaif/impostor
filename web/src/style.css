@@ -574,3 +574,38 @@ input[type='text']:focus-visible {
    table typing twenty-five entries should not have to scroll a hundred rows. */
 .hints { gap: 6px; }
 .hints input[type='text'] { font-size: 0.9rem; padding: 10px 8px; }
+
+/* ---------------------------------------------------- the typed clue lap */
+
+/* The queue, marked up as it is read: done, now, still to come. A lap online
+   has no table to glance around, so the only way to know whose turn it is is
+   for the screen to say so plainly. */
+.queue .done { opacity: 0.45; }
+.queue .now { font-weight: 700; }
+.queue .now .place { color: var(--accent-ink, inherit); }
+
+/* The transcript. Clue right-aligned against the name, so a column of words
+   can be read down without reading every name again. */
+.log > div { gap: 8px; }
+.log .said { font-weight: 700; }
+.log .quiet { opacity: 0.5; font-style: italic; }
+
+/* ---------------------------------------------------------------- the chat */
+
+/* Capped and scrolling, because the alternative is a page that grows under
+   the thing you are trying to type into. Scrolled to the bottom on every
+   render, which is where the newest line is. */
+.chat {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.said-row { display: flex; gap: 8px; align-items: baseline; font-size: 0.9rem; }
+.said-row .who { font-weight: 700; flex: 0 0 auto; }
+.said-row .what { min-width: 0; overflow-wrap: anywhere; }
+.said-row.me .who { opacity: 0.55; }
+.chip.tiny { font-size: 0.65rem; padding: 1px 5px; margin-left: 5px; }
+.chat-send { gap: 8px; }
+.chat-send input[type='text'] { flex: 1; min-width: 0; }

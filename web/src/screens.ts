@@ -86,7 +86,7 @@ const act = (action: string, arg?: string | number): string =>
  * it appear in the same place on all nine of them instead of wherever the
  * header happened to end.
  */
-const homeButton = (label = 'Leave this round', action = 'leave-ask'): string =>
+export const homeButton = (label = 'Leave this round', action = 'leave-ask'): string =>
   `<div class="row"><button class="square" ${act(action)} aria-label="${esc(label)}">${LEAVE_MARK}</button></div>`;
 
 /**

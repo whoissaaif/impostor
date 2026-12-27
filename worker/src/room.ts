@@ -36,9 +36,12 @@ import {
   voteComplete,
 } from '@impostor/shared/game/engine';
 import { alive, type RoundState } from '@impostor/shared/game/round';
-import { view } from '@impostor/shared/view';
+import { speakingOrderOf, tableView, view } from '@impostor/shared/view';
 import { deadlineFor, secondsLeft, stillApplies, type Deadline } from './clock';
 import type {
+  Channel,
+  ChatEntry,
+  ClueEntry,
   ErrorCode,
   Intent,
   LastResult,
@@ -53,6 +56,28 @@ import { PROTOCOL_VERSION } from '@impostor/shared/protocol';
 
 /** The longest a display name may be. Long enough for a name, short enough for a row. */
 export const MAX_NAME = 16;
+
+/**
+ * The longest a clue may be.
+ *
+ * No word count is enforced, though the game asks for one word: "New York" is
+ * one clue and two words, and a rule the table already polices socially does
+ * not need a machine to police it badly. The cap is only there to keep a clue
+ * a clue rather than an essay.
+ */
+export const MAX_CLUE = 32;
+
+/** The longest one line of chat may be. */
+export const MAX_SAID = 240;
+
+/**
+ * How many lines of chat a round keeps.
+ *
+ * Storage is written on every message and a Durable Object's record has to
+ * stay small enough to read back cheaply after hibernation, so the transcript
+ * is a window rather than a log. Oldest lines fall off the top.
+ */
+export const MAX_CHAT = 200;
 
 /** A room with nobody in it is deleted after this long. See ONLINE.md. */
 export const ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -121,6 +146,25 @@ export interface RoomRecord {
    */
   readonly usedWords: readonly string[];
   /**
+   * Every clue typed this round, oldest first. Emptied by the deal.
+   *
+   * Here rather than in `RoundState` because the engine has no notion of a
+   * clue's text: on a passed device clues are spoken and nothing records
+   * them. Keeping the transcript out of the round means a typed lap cannot
+   * change a rule, and the ruleset stays the one the offline game plays.
+   */
+  readonly clues: readonly ClueEntry[];
+  /**
+   * How far round the current lap has got: an index into the speaking order.
+   *
+   * Reset to zero whenever the lap changes, which includes a tie-break lap.
+   */
+  readonly turn: number;
+  /** Every line said this round, in every channel. Emptied by the deal. */
+  readonly chat: readonly ChatEntry[];
+  /** Counts up for the room's whole life, so ids survive a round ending. */
+  readonly saidCount: number;
+  /**
    * The frame counter, so a client can drop a stale view without reading it.
    *
    * Stored rather than held in memory, because hibernation evicts the object
@@ -162,6 +206,10 @@ export function restore(record: RoomRecord): RoomRecord {
     seats: record.seats ?? [],
     lastResult: record.lastResult ?? null,
     usedWords: record.usedWords ?? [],
+    clues: record.clues ?? [],
+    turn: record.turn ?? 0,
+    chat: record.chat ?? [],
+    saidCount: record.saidCount ?? 0,
     scores: record.scores ?? {},
     rules: { ...blank.rules, ...record.rules },
     rev: record.rev ?? 0,
@@ -182,6 +230,10 @@ export const blankRoom = (code: string, now: number): RoomRecord => ({
   seats: [],
   lastResult: null,
   usedWords: [],
+  clues: [],
+  turn: 0,
+  chat: [],
+  saidCount: 0,
   rev: 0,
 });
 
@@ -269,6 +321,10 @@ export function parseIntent(raw: string): Intent | null {
       return num(f['suspectId']) ? { t: 'vote', suspectId: f['suspectId'] } : null;
     case 'guess':
       return str(f['text']) ? { t: 'guess', text: f['text'] } : null;
+    case 'clue':
+      return str(f['text']) ? { t: 'clue', text: f['text'] } : null;
+    case 'say':
+      return str(f['text']) ? { t: 'say', text: f['text'] } : null;
     case 'next':
       return { t: 'next' };
     case 'pong':
@@ -303,6 +359,9 @@ function readRules(patch: Record<string, unknown>): Partial<PublicRules> {
 /** Trims a typed name to something that can go in a row. Empty means refused. */
 export const cleanName = (typed: string): string =>
   typed.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+
+/** Collapses whitespace and caps the length. Used for anything a player types. */
+const tidy = (typed: string, cap: number): string => typed.replace(/\s+/g, ' ').trim().slice(0, cap);
 
 // ------------------------------------------------------------- the settings
 
@@ -402,6 +461,10 @@ export class Room {
         return this.vote(sock, me.token, intent.suspectId);
       case 'guess':
         return this.guess(sock, me.token, intent.text);
+      case 'clue':
+        return this.clue(sock, me.token, intent.text);
+      case 'say':
+        return this.say(sock, me.token, intent.text);
       case 'next':
         // Nothing waits on a human any more: every verdict screen moves on by
         // itself. Kept in the protocol so an old client's frame is answered
@@ -585,6 +648,11 @@ export class Room {
       seats: this.record.members.map((m) => m.token),
       roundNumber: this.record.roundNumber + 1,
       usedWords: [...this.record.usedWords, secret.word],
+      // A fresh round starts on a clean page: last round's clues would be
+      // read as this round's, and the lobby's chatter is not evidence.
+      clues: [],
+      chat: [],
+      turn: 0,
     });
     this.publish();
   }
@@ -666,6 +734,139 @@ export class Room {
     this.publish();
   }
 
+  // ------------------------------------------------------------ the clue lap
+
+  /**
+   * The order the living speak in this lap, as seats.
+   *
+   * Built from the shared reader rather than worked out again here. A second
+   * implementation of "who is next" would be a second ruleset to keep in step,
+   * and this one is already tested against the engine.
+   */
+  private orderOf(round: RoundState): readonly number[] {
+    return speakingOrderOf(tableView(round, {})).map((e) => e.id);
+  }
+
+  /** Whose turn it is to type, or null when no lap is running. */
+  private speakerIn(round: RoundState | null): number | null {
+    if (round === null || round.phase.kind !== 'clue') return null;
+    return this.orderOf(round)[this.record.turn] ?? null;
+  }
+
+  /**
+   * One player's clue for the lap.
+   *
+   * Not routed through `inRound`, because a clue does not change the round:
+   * the transcript is the room's, and the engine only hears about it when the
+   * last player in the lap has spoken.
+   */
+  private clue(sock: Sock, token: string, text: string): void {
+    const round = this.record.round;
+    if (round === null || round.phase.kind !== 'clue') {
+      return this.fail(sock, 'WRONG_PHASE', 'No clue lap is running');
+    }
+    const seat = this.record.seats.indexOf(token);
+    if (seat < 0) return this.fail(sock, 'NOT_JOINED', 'You are not in this round');
+    if (this.speakerIn(round) !== seat) {
+      return this.fail(sock, 'NOT_YOUR_TURN', 'It is somebody else’s turn');
+    }
+    const clue = tidy(text, MAX_CLUE);
+    if (clue === '') return this.fail(sock, 'RULE', 'Say something');
+    this.advanceTurn(round, seat, clue);
+  }
+
+  /**
+   * Records a clue and moves the queue on, ending the lap after the last one.
+   *
+   * A blank clue is a forfeit: the clock ran out on somebody and the lap goes
+   * on without them. That is deliberately visible to the table — saying
+   * nothing is information, and hiding it would reward a dead phone.
+   */
+  private advanceTurn(round: RoundState, speaker: number, text: string): void {
+    if (round.phase.kind !== 'clue') return;
+    const clues = [...this.record.clues, { lap: round.phase.lap, playerId: speaker, text }];
+    const turn = this.record.turn + 1;
+    if (turn < this.orderOf(round).length) {
+      this.writeRound(round, { clues, turn });
+    } else {
+      // The lap is over, and only now does the engine hear about it.
+      this.writeRound(endLap(round, this.port.random), { clues, turn: 0 });
+    }
+    this.publish();
+  }
+
+  // --------------------------------------------------------------- the chat
+
+  /**
+   * One line of chat.
+   *
+   * The sender does not get to say who it is for. A dead player posting to the
+   * living would hand the table the one thing elimination is supposed to take
+   * away, so the channel is worked out here from the round and from whether
+   * they are alive, and a claim in the frame is ignored.
+   */
+  private say(sock: Sock, token: string, text: string): void {
+    const me = this.memberOf(token);
+    if (me === null) return this.fail(sock, 'NOT_JOINED', 'You are not in this room');
+    const said = tidy(text, MAX_SAID);
+    if (said === '') return;
+    if (text.length > MAX_SAID * 4) return this.fail(sock, 'TOO_LONG', 'That is too long');
+
+    const seat = this.record.seats.indexOf(token);
+    const channel = this.channelFor(seat);
+    // A clue lap is a queue, and free chat during one is only everybody
+    // talking over whoever's turn it is — the lap *is* the conversation. The
+    // dead are not held to this: nothing they say reaches the table anyway.
+    if (channel === 'table' && this.record.round?.phase.kind === 'clue') {
+      return this.fail(sock, 'WRONG_PHASE', 'Wait for the lap to finish');
+    }
+    const id = this.record.saidCount + 1;
+    this.write({
+      chat: [...this.record.chat, { id, playerId: seat, name: me.name, text: said, channel }].slice(
+        -MAX_CHAT,
+      ),
+      saidCount: id,
+    });
+    this.publish();
+  }
+
+  /**
+   * Which channel a seat speaks on.
+   *
+   * Three rules, in this order: the living talk to the table; an impostor who
+   * is out talks to the other impostors while the final guess is open, which
+   * is the only way they can agree on a word; everybody else who is out talks
+   * to the other ghosts.
+   */
+  private channelFor(seat: number): Channel {
+    const round = this.record.round;
+    if (round === null || seat < 0) return 'table';
+    const player = round.players[seat];
+    if (player === undefined || player.alive) return 'table';
+    if (round.phase.kind === 'finalGuess' && player.role === 'IMPOSTOR') return 'impostor';
+    return 'ghost';
+  }
+
+  /**
+   * The chat one member is allowed to read.
+   *
+   * Filtered before it is sent rather than when it is drawn, for the same
+   * reason the impostor is never sent the word: a line that is not in the
+   * frame is not on the device, and no amount of looking will find it.
+   */
+  private chatFor(token: string): readonly ChatEntry[] {
+    const round = this.record.round;
+    const seat = this.record.seats.indexOf(token);
+    const me = seat < 0 ? undefined : round?.players[seat];
+    const dead = me !== undefined && !me.alive;
+    const impostor = me?.role === 'IMPOSTOR';
+    return this.record.chat.filter((line) => {
+      if (line.channel === 'table') return true;
+      if (line.channel === 'ghost') return dead;
+      return dead && impostor;
+    });
+  }
+
   /**
    * What happens when the room's clock runs out.
    *
@@ -681,10 +882,14 @@ export class Room {
     // Woken early: the platform reschedules from the record, so leaving the
     // deadline alone is the whole of asking again.
     if (now + 250 < deadline.at) return;
-    if (!stillApplies(deadline, round)) {
+    if (!stillApplies(deadline, round, this.record.turn)) {
       this.writeRound(round);
       return;
     }
+    // A clue lap expires one speaker at a time. Running out is a blank clue,
+    // not the end of the lap: the other four have not had their turn.
+    const speaker = this.speakerIn(round);
+    if (speaker !== null) return this.advanceTurn(round, speaker, '');
     this.writeRound(this.settleRound(this.expire(round)));
     this.publish();
   }
@@ -781,10 +986,14 @@ export class Room {
       this.write({ ...also, ...banked, round: null, deadline: null, seats: [] });
       return;
     }
+    // The turn being written, not the one on record: a turn that has just
+    // moved on needs its own thirty seconds, and reading the stored one would
+    // hand the next player what was left of the last player's.
+    const turn = also.turn ?? this.record.turn;
     const deadline =
-      this.record.deadline !== null && stillApplies(this.record.deadline, round)
+      this.record.deadline !== null && stillApplies(this.record.deadline, round, turn)
         ? this.record.deadline
-        : deadlineFor(round, this.record.rules, this.port.now());
+        : deadlineFor(round, this.record.rules, this.port.now(), turn);
     this.write({ ...also, round, deadline });
   }
 
@@ -867,6 +1076,7 @@ export class Room {
       scores,
       roundNumber: this.record.roundNumber,
       lastResult: this.record.lastResult,
+      chat: this.chatFor(token),
       round: this.roundViewFor(token, connected),
       problems: problemsOf(this.record, connected),
     };
@@ -892,6 +1102,8 @@ export class Room {
           .filter((id) => id >= 0),
       ),
       secondsLeft: secondsLeft(this.record.deadline, this.port.now()),
+      clues: this.record.clues,
+      speaking: this.speakerIn(round),
     });
   }
 

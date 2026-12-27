@@ -242,6 +242,78 @@ await settle(300);
 host.close();
 guest.close();
 
+// -------------------------------------------------- typed clues and chat
+
+{
+  const code = await makeRoom();
+  const socks = [];
+  for (const name of ['Aisha', 'Ben', 'Carla']) {
+    const s = await join(code, name);
+    s.intend({ t: 'ready', ready: true });
+    socks.push(s);
+  }
+  await settle(300);
+  socks[0].intend({ t: 'deal' });
+  await settle(300);
+  for (const s of socks) s.intend({ t: 'seen' });
+  await settle(400);
+
+  const phase = () => socks[0].view()?.round?.phase?.kind;
+  check('a dealt round reaches a clue lap', phase() === 'clue', String(phase()));
+
+  const speaking = socks[0].view()?.round?.speaking;
+  const sameQueue = socks.every((s) => s.view()?.round?.speaking === speaking);
+  check('every player is told the same speaker', sameQueue && speaking !== null,
+    String(speaking));
+
+  const onDeck = socks.find((s) => s.view()?.round?.you?.id === speaking);
+  const other = socks.find((s) => s !== onDeck);
+
+  other.intend({ t: 'clue', text: 'Trunk' });
+  await settle();
+  check('a clue from the wrong player is refused',
+    other.errors().includes('NOT_YOUR_TURN'), other.errors().join(','));
+
+  other.intend({ t: 'say', text: 'psst' });
+  await settle();
+  check('the table is quiet during a lap',
+    other.errors().includes('WRONG_PHASE'), other.errors().join(','));
+
+  onDeck.intend({ t: 'clue', text: 'Trunk' });
+  await settle();
+  const log = socks[0].view()?.round?.clues ?? [];
+  check('the clue reaches everybody', log.length === 1 && log[0].text === 'Trunk',
+    JSON.stringify(log));
+  check('the queue moves on', socks[0].view()?.round?.speaking !== speaking,
+    String(socks[0].view()?.round?.speaking));
+  check('the next speaker gets a full turn',
+    (socks[0].view()?.round?.secondsLeft ?? 0) > 25,
+    String(socks[0].view()?.round?.secondsLeft));
+
+  for (const s of socks) s.intend({ t: 'leave' });
+  await settle(300);
+  for (const s of socks) s.close();
+}
+
+{
+  // Chat in the lobby, where it is open and there are no seats yet.
+  const code = await makeRoom();
+  const a = await join(code, 'Aisha');
+  const b = await join(code, 'Ben');
+  await settle(300);
+  a.intend({ t: 'say', text: 'Waiting on Dan' });
+  await settle();
+  const heard = b.view()?.chat ?? [];
+  check('a line said in the lobby reaches the room',
+    heard.length === 1 && heard[0].name === 'Aisha' && heard[0].channel === 'table',
+    JSON.stringify(heard));
+  a.intend({ t: 'leave' });
+  b.intend({ t: 'leave' });
+  await settle(300);
+  a.close();
+  b.close();
+}
+
 // ------------------------------------------------------------- the round
 
 const game = await makeRoom();

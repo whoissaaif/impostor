@@ -50,6 +50,19 @@ export const REVEAL_SECONDS = 90;
  */
 export const DEFAULT_DISCUSSION_SECONDS = 120;
 
+/**
+ * How long one player has to type their clue.
+ *
+ * Brisk on purpose. A five-player lap stays under three minutes, and there is
+ * little room to go and look the hint up in another tab — which is a thing a
+ * typed game makes possible and a spoken one does not.
+ *
+ * The room's own lap timer does not apply here. That setting times a whole lap
+ * of people talking over a call; a typed lap is a queue of turns, and the only
+ * clock that means anything is the one on the person whose turn it is.
+ */
+export const CLUE_TURN_SECONDS = 30;
+
 /** A deadline, as stored: when it fires, and what it is for. */
 export interface Deadline {
   /** Epoch millis. */
@@ -67,6 +80,15 @@ export interface Deadline {
   readonly votesHeld: number;
   /** Which lap, for the same reason. 0 outside a clue lap. */
   readonly lap: number;
+  /**
+   * Whose turn it was within the lap, counted from the start of the lap.
+   *
+   * A lap is not one deadline any more but one per speaker, and they are all
+   * the same phase on the same lap — so without this the alarm that should
+   * have forfeited the second player's turn would read as still current during
+   * the third's and cut it short.
+   */
+  readonly turn: number;
 }
 
 /** How many seconds the given phase runs for, or null when it waits on nobody. */
@@ -75,7 +97,8 @@ export function secondsFor(round: RoundState, rules: PublicRules): number | null
     case 'reveal':
       return REVEAL_SECONDS;
     case 'clue':
-      return rules.lapTimerSeconds;
+      // Per speaker, not per lap: see CLUE_TURN_SECONDS.
+      return CLUE_TURN_SECONDS;
     case 'discussion':
       return rules.discussionTimerSeconds ?? DEFAULT_DISCUSSION_SECONDS;
     case 'tieVoided':
@@ -102,6 +125,7 @@ export function deadlineFor(
   round: RoundState,
   rules: PublicRules,
   now: number,
+  turn = 0,
 ): Deadline | null {
   const seconds = secondsFor(round, rules);
   if (seconds === null) return null;
@@ -110,6 +134,7 @@ export function deadlineFor(
     phase: round.phase.kind,
     votesHeld: round.votesHeld,
     lap: round.phase.kind === 'clue' ? round.phase.lap : 0,
+    turn: round.phase.kind === 'clue' ? turn : 0,
   };
 }
 
@@ -120,11 +145,11 @@ export function deadlineFor(
  * the last ballot came in, the cards were all read — and applying it then would
  * end a phase nobody was in.
  */
-export function stillApplies(deadline: Deadline, round: RoundState): boolean {
+export function stillApplies(deadline: Deadline, round: RoundState, turn = 0): boolean {
   if (deadline.phase !== round.phase.kind) return false;
   if (deadline.votesHeld !== round.votesHeld) return false;
-  const lap = round.phase.kind === 'clue' ? round.phase.lap : 0;
-  return deadline.lap === lap;
+  if (round.phase.kind !== 'clue') return deadline.lap === 0;
+  return deadline.lap === round.phase.lap && deadline.turn === turn;
 }
 
 /** Seconds left on the round's clock, for the view. Never negative. */

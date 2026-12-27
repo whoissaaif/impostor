@@ -192,6 +192,11 @@ export function tableView(state: RoundState, facts: RoomFacts = {}): TableView {
     phase: publicPhase(state),
     secondsLeft: facts.secondsLeft ?? null,
     roundNumber: facts.roundNumber ?? 0,
+    // Both come from the room, because the engine has no notion of a clue's
+    // text or of a queue: on a passed device clues are spoken, in whatever
+    // order the table manages between itself. Empty for local play.
+    clues: facts.clues ?? [],
+    speaking: facts.speaking ?? null,
     clueLaps: state.settings.clueLaps,
     impostorCount: state.settings.impostorCount,
     votesHeld: state.votesHeld,

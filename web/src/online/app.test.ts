@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Intent, RoomView } from '@impostor/shared/protocol';
+import { PROTOCOL_VERSION } from '@impostor/shared/protocol';
 
 /**
  * Drives the real page into a real room, by clicking.
@@ -34,6 +35,27 @@ function type(act: string, value: string): void {
   field.value = value;
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
+
+/**
+ * A text box, by id.
+ *
+ * The clue and chat boxes carry an `id` rather than a `data-act`, because the
+ * thing that acts is the button beside them — so `type` above, which looks up
+ * `data-act`, would hand back the button and quietly set `.value` on it.
+ */
+const field = (id: string): HTMLInputElement => {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement)) {
+    throw new Error(`No "${id}" box. Page reads: ${page().slice(0, 240)}`);
+  }
+  return el;
+};
+
+const typeIn = (id: string, value: string): void => void (field(id).value = value);
+
+const press = (id: string, key: string): void => {
+  field(id).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+};
 
 /** The one socket the page opened, standing in for a room. */
 class FakeSocket {
@@ -86,7 +108,7 @@ class FakeSocket {
 
   /** Seats the member, as a real room answers a join. */
   seat(over: Partial<RoomView> = {}): void {
-    this.say({ t: 'joined', you: 0, token: 'tok', code: 'WXYZ', version: 1 });
+    this.say({ t: 'joined', you: 0, token: 'tok', code: 'WXYZ', version: PROTOCOL_VERSION });
     this.room(over);
   }
 
@@ -119,6 +141,7 @@ const aRoom = (over: Partial<RoomView> = {}): RoomView => ({
   scores: [],
   roundNumber: 0,
   lastResult: null,
+    chat: [],
   round: null,
   problems: ['Needs at least 3 players'],
   ...over,
@@ -135,6 +158,8 @@ const aRound = (over: Partial<NonNullable<RoomView['round']>> = {}) =>
     phase: { kind: 'reveal', seenPlayerIds: [] },
     secondsLeft: 90,
     roundNumber: 1,
+    clues: [],
+    speaking: null,
     clueLaps: 2,
     impostorCount: 1,
     votesHeld: 0,
@@ -420,5 +445,113 @@ describe('the host’s rules', () => {
     sock().room({ problems: [], roundNumber: 1, round: aRound() });
     // The rules no longer apply to anything that can be changed.
     expect(page()).not.toContain('Clue laps');
+  });
+});
+
+describe('typing a clue', () => {
+  const lap = (over: Record<string, unknown> = {}) =>
+    aRound({
+      phase: { kind: 'clue', lap: 1, starterId: 0, tieBreak: false },
+      secondsLeft: 30,
+      speaking: 0,
+      clues: [],
+      ...over,
+    } as never);
+
+  it('gives the box to whoever the queue is on', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: lap() });
+    expect(page()).toContain('Your word');
+    expect(has('clue')).toBe(true);
+  });
+
+  it('gives everybody else the name of who they are waiting for', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: lap({ speaking: 1 }) });
+    expect(page()).toContain('Ben is typing');
+    expect(has('clue')).toBe(false);
+  });
+
+  it('sends what was typed, and empties the box', () => {
+    return intoLobby().then(() => {
+      sock().room({ roundNumber: 1, round: lap() });
+      typeIn('clue', 'Trunk');
+      click('clue');
+      expect(sock().intents.at(-1)).toMatchObject({ t: 'clue', text: 'Trunk' });
+      // Still sitting in the box reads as unsent, and the cure for that is
+      // sending it twice.
+      expect(field('clue').value).toBe('');
+    });
+  });
+
+  it('sends on Enter, because a thirty-second turn is no time to hunt a button', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: lap() });
+    typeIn('clue', 'Trunk');
+    press('clue', 'Enter');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'clue', text: 'Trunk' });
+  });
+
+  it('shows the log to everybody, blanks included', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: lap({
+        speaking: 2,
+        clues: [
+          { lap: 1, playerId: 0, text: 'Trunk' },
+          { lap: 1, playerId: 1, text: '' },
+        ],
+      }),
+    });
+    expect(page()).toContain('Trunk');
+    // Saying nothing is information, and hiding it would reward a dead phone.
+    expect(page()).toContain('said nothing');
+  });
+});
+
+describe('the chat', () => {
+  it('is open in the lobby', async () => {
+    await intoLobby();
+    expect(has('say')).toBe(true);
+    typeIn('say', 'Waiting on Dan');
+    click('say');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'say', text: 'Waiting on Dan' });
+  });
+
+  it('shuts during a clue lap, because the lap is the talking', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: aRound({
+        phase: { kind: 'clue', lap: 1, starterId: 0, tieBreak: false },
+        speaking: 1,
+      } as never),
+    });
+    expect(has('say')).toBe(false);
+    expect(page()).toContain('quiet until the lap is over');
+  });
+
+  it('opens again for the discussion', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: aRound({ phase: { kind: 'discussion' }, secondsLeft: 120 } as never),
+    });
+    expect(has('say')).toBe(true);
+  });
+
+  it('draws what the room sent and nothing else', async () => {
+    await intoLobby({
+      chat: [
+        { id: 1, playerId: 0, name: 'Aisha', text: 'Hello', channel: 'table' },
+        { id: 2, playerId: 1, name: 'Ben', text: 'Psst', channel: 'ghost' },
+      ],
+    });
+    // Filtering is the room's job: whatever arrives is drawn, which is the one
+    // arrangement where forgetting a check here cannot leak anything.
+    expect(page()).toContain('Hello');
+    expect(page()).toContain('Psst');
+    expect(page()).toContain('ghost');
   });
 });

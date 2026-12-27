@@ -80,6 +80,7 @@ const aRoom = (over: Partial<RoomView> = {}): RoomView => ({
   scores: [],
   roundNumber: 0,
   lastResult: null,
+    chat: [],
   round: null,
   problems: ['Needs at least 3 players'],
   ...over,

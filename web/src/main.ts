@@ -76,10 +76,13 @@ import { Play } from './online/play';
 import {
   connectingScreen,
   goneScreen,
+  chatPanel,
+  clueLog,
   joinScreen,
   leaveRoomScreen,
   lobbyScreen,
   rulesScreen,
+  typedClueScreen,
 } from './online/screens';
 
 const app = document.getElementById('app');
@@ -134,6 +137,21 @@ function onlinePort(): ConstructorParameters<typeof Play>[0] {
 function startOnline(): void {
   online = new Play(onlinePort());
   render();
+}
+
+/**
+ * Reads a field and empties it.
+ *
+ * Emptied here rather than on the next render, because the next render is a
+ * frame from the room and may be a second away. A clue still sitting in the
+ * box reads as unsent, and the cure for that is sending it twice.
+ */
+function takeTyped(id: string): string {
+  const field = document.getElementById(id);
+  if (!(field instanceof HTMLInputElement)) return '';
+  const said = field.value.trim();
+  field.value = '';
+  return said;
 }
 
 /**
@@ -233,7 +251,18 @@ function onlineHtml(game: Play): string {
   if (stage.kind === 'rules') return rulesScreen(room, categories);
 
   const whole = room.round;
-  if (whole === null) return lobbyScreen(room);
+  // Chat opens in the lobby and stays open through the round, except during a
+  // clue lap: the lap is a queue, and free chat over one is only everybody
+  // talking across whoever's turn it is. The room refuses it too — this is
+  // the same rule drawn, not a second one.
+  const lap = whole?.phase.kind === 'clue';
+  const ghost = whole !== null && !whole.you.alive;
+  const chat = chatPanel(
+    room,
+    !lap || ghost,
+    ghost ? '' : 'The table is quiet until the lap is over.',
+  );
+  if (whole === null) return lobbyScreen(room) + chat;
   // The clock runs here, not in the room: what arrived was how long was left
   // when the room last spoke, and the screens want how long is left now.
   const v = { ...whole, secondsLeft: game.countdown() };
@@ -247,25 +276,33 @@ function onlineHtml(game: Play): string {
       // Not a passed phone: this one is yours for the whole round.
       return revealCardScreen(draft, v, false);
     case 'clue':
-      return clueScreen(v, v.phase, false);
+      // Not `clueScreen`: that one times a table talking out loud. A typed lap
+      // is a queue of turns and needs to say whose.
+      return typedClueScreen(v, v.phase) + chat;
     case 'discussion':
-      return discussionScreen(v, false);
+      // The clue log stays up: the discussion is about what was said, and
+      // nobody should be scrolling back through memory for it.
+      return discussionScreen(v, false) + clueLog(v) + chat;
     case 'vote':
       // The voter is always this player, unlike a passed device where the
       // screen has to name whoever is holding it. Once they have cast, `null`
       // puts up the waiting state rather than the table's counting button —
       // which is exactly what `byHand: false` is for.
-      return voteScreen(draft, v, v.phase, v.youHaveVoted ? null : seatOf(v, v.you.id), false);
+      return (
+        voteScreen(draft, v, v.phase, v.youHaveVoted ? null : seatOf(v, v.you.id), false) +
+        clueLog(v) +
+        chat
+      );
     case 'tieVoided':
-      return tieScreen(v, v.phase, false);
+      return tieScreen(v, v.phase, false) + chat;
     case 'elimination':
-      return eliminationScreen(v, v.phase, false);
+      return eliminationScreen(v, v.phase, false) + chat;
     case 'finalGuess':
       // Only the impostors are given a box. The room refuses anybody else's
       // guess anyway, so offering it was a promise it would not keep.
-      return finalGuessScreen(v, v.you.role === 'IMPOSTOR');
+      return finalGuessScreen(v, v.you.role === 'IMPOSTOR') + clueLog(v) + chat;
     case 'over':
-      return resultScreen(scoresFrom(room), v, v.phase);
+      return resultScreen(scoresFrom(room), v, v.phase) + clueLog(v) + chat;
     default: {
       const unreachable: never = v.phase;
       throw new Error(`No screen for ${JSON.stringify(unreachable)}`);
@@ -366,6 +403,11 @@ function render(): void {
     }
   }
   app!.innerHTML = html;
+  // The newest line is the one somebody is waiting to read, and `innerHTML`
+  // leaves a fresh element scrolled to the top. Done here rather than in the
+  // screen, because scroll position is not something markup can express.
+  const chat = document.getElementById('chat');
+  if (chat) chat.scrollTop = chat.scrollHeight;
 }
 
 // ------------------------------------------------------------------ edits
@@ -647,10 +689,21 @@ function handleOnline(game: Play, action: string, arg: string | undefined): bool
       game.castVote();
       return true;
     case 'guess': {
-      const field = document.getElementById('guess');
-      const said = field instanceof HTMLInputElement ? field.value : '';
-      if (said.trim() === '') return true;
+      const said = takeTyped('guess');
+      if (said === '') return true;
       game.send({ t: 'guess', text: said });
+      return true;
+    }
+    case 'clue': {
+      const said = takeTyped('clue');
+      if (said === '') return true;
+      game.send({ t: 'clue', text: said });
+      return true;
+    }
+    case 'say': {
+      const said = takeTyped('say');
+      if (said === '') return true;
+      game.send({ t: 'say', text: said });
       return true;
     }
     // The table's own advance buttons, which an online round does not show.
@@ -1020,6 +1073,22 @@ app.addEventListener('pointerdown', (event) => {
  * is the control instead: focusable, labelled, and turned with a key. It
  * latches rather than holds, because there is no "let go" on a key.
  */
+/**
+ * Enter sends, in the boxes whose only purpose is to be sent.
+ *
+ * A chat box you have to reach for a button to send is a chat box nobody
+ * uses, and a thirty-second clue turn is not the moment to find that out.
+ */
+app.addEventListener('keydown', (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || event.key !== 'Enter') return;
+  const sends: Record<string, string> = { say: 'say', clue: 'clue', guess: 'guess' };
+  const action = sends[target.id];
+  if (action === undefined) return;
+  event.preventDefault();
+  handle(action, undefined);
+});
+
 app.addEventListener('keydown', (event) => {
   const target = event.target;
   if (!(target instanceof Element) || !target.closest('.flip')) return;

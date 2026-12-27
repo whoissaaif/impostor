@@ -1,15 +1,22 @@
 /**
  * The screens an online game has that a passed device does not.
  *
- * Joining, waiting, and losing the connection. Everything from the deal onward
- * is drawn by `screens.ts` — the same functions the local game uses, from the
- * same view — so this file stops where the round starts.
+ * Joining, waiting, losing the connection — and the two that only exist
+ * because everybody has their own screen: a clue lap typed in turn, and the
+ * chat. The rest of the round is drawn by `screens.ts`, the same functions the
+ * local game uses from the same view.
  *
  * Markup conventions are the local screens': `data-act` on both buttons and
  * inputs, and nothing in here knows what a socket is.
  */
-import type { MemberEntry, RoomView } from '@impostor/shared/protocol';
+import type {
+  MemberEntry,
+  PlayerView,
+  PublicPhase,
+  RoomView,
+} from '@impostor/shared/protocol';
 import { CODE_LENGTH } from '@impostor/shared/codes';
+import { speakingOrderOf } from '@impostor/shared/view';
 import {
   LAP_TIMER_CHOICES,
   MAX_LAPS,
@@ -17,6 +24,16 @@ import {
   PLAYERS_PER_IMPOSTOR,
 } from '@impostor/shared/game/model';
 import type { Status } from './connection';
+// The one piece of the local screens this file borrows, rather than drawing a
+// second leave button that would drift from the nine already on screen.
+import { homeButton } from '../screens';
+
+/** The clue phase, narrowed once so the screens need not keep doing it. */
+type ClueTurn = Extract<PublicPhase, { kind: 'clue' }>;
+
+/** mm:ss, for a countdown. */
+const formatClock = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 /** Escapes text for HTML. A room is full of names people typed. */
 const esc = (text: string): string =>
@@ -243,6 +260,125 @@ export function rulesScreen(v: RoomView, packs: readonly string[]): string {
     <div class="row wrap">${cats}</div>
     ${v.problems.length === 0 ? '' : `<p class="hint">${esc(v.problems[0]!)}</p>`}
     <button class="wide" ${act('lobby')}>Done</button>`;
+}
+
+/**
+ * A clue lap, typed.
+ *
+ * The queue is the screen. Everybody sees the same transcript and the same
+ * name under the clock, because the one thing a typed lap loses against a
+ * spoken one is knowing when it is your turn: around a table that is obvious
+ * from where everyone is looking, and here it has to be said.
+ */
+export function typedClueScreen(v: PlayerView, phase: ClueTurn): string {
+  const seconds = v.secondsLeft ?? 0;
+  const mine = v.speaking === v.you.id && v.you.alive;
+  const who = v.table.find((p) => p.id === v.speaking);
+  const order = speakingOrderOf(v);
+  const done = new Set(v.clues.filter((c) => c.lap === phase.lap).map((c) => c.playerId));
+
+  const queue = order
+    .map((p) => {
+      const mark = done.has(p.id) ? 'done' : p.id === v.speaking ? 'now' : '';
+      return `<div class="${mark}"><span class="place">${
+        done.has(p.id) ? '&check;' : p.id === v.speaking ? '&rsaquo;' : '&middot;'
+      }</span><span class="grow">${esc(p.name)}</span></div>`;
+    })
+    .join('');
+
+  return `
+    ${homeButton('Leave this round', 'leave-ask')}
+    <span class="label">${
+      phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${v.clueLaps}`
+    }</span>
+    ${
+      phase.tieBreak
+        ? `<div class="card danger"><div class="card-title">The vote deadlocked</div>
+            <p>One more word each. Deadlock again and the impostors take the round.</p></div>`
+        : ''
+    }
+    ${
+      mine
+        ? `<h2>Your word</h2>
+           <div class="card ${seconds <= 5 ? 'danger' : 'accent'}" style="padding:18px">
+             <span class="label">Type it within</span>
+             <div class="big">${formatClock(seconds)}</div>
+           </div>
+           <div class="card">
+             <input type="text" id="clue" maxlength="32" autocomplete="off"
+               placeholder="One word" aria-label="Your clue" />
+           </div>
+           <button class="wide" ${act('clue')}>Send it</button>
+           <p class="lede" style="font-size:.85rem">Say nothing and the lap moves on
+             without you &mdash; which the others will notice.</p>`
+        : `<h2>${esc(who?.name ?? 'Nobody')} is typing</h2>
+           <div class="card info" style="padding:18px">
+             <span class="label">They have</span>
+             <div class="big">${formatClock(seconds)}</div>
+           </div>
+           <p class="lede" style="font-size:.85rem">${
+             v.you.alive ? 'Your turn is coming.' : 'You are out, but you can still watch.'
+           }</p>`
+    }
+    ${clueLog(v)}
+    <p class="label">This lap</p>
+    <div class="card list queue">${queue}</div>`;
+}
+
+/** Every clue so far, oldest first. Empty until somebody has spoken. */
+export function clueLog(v: PlayerView): string {
+  if (v.clues.length === 0) return '';
+  const name = (id: number): string => v.table.find((p) => p.id === id)?.name ?? '?';
+  const rows = v.clues
+    .map(
+      (c) =>
+        `<div><span class="place">${c.lap}</span><span class="grow">${esc(name(c.playerId))}</span>
+         <span class="${c.text === '' ? 'quiet' : 'said'}">${
+           c.text === '' ? 'said nothing' : esc(c.text)
+         }</span></div>`,
+    )
+    .join('');
+  return `<p class="label">Clues so far</p><div class="card list log">${rows}</div>`;
+}
+
+/**
+ * The chat, and the box to add to it.
+ *
+ * What arrives has already been filtered by the room: a ghost's line is not in
+ * a living player's frame at all. So nothing here decides who may read what —
+ * it only draws what came, which is the only arrangement where forgetting a
+ * check cannot leak anything.
+ */
+export function chatPanel(v: RoomView, open: boolean, shut = ''): string {
+  const mine = v.you.name;
+  const lines = v.chat
+    .map((c) => {
+      const badge =
+        c.channel === 'ghost'
+          ? '<span class="chip tiny">ghost</span>'
+          : c.channel === 'impostor'
+            ? '<span class="chip tiny">impostors</span>'
+            : '';
+      return `<div class="said-row${c.name === mine ? ' me' : ''}">
+        <span class="who">${esc(c.name)}${badge}</span>
+        <span class="what">${esc(c.text)}</span></div>`;
+    })
+    .join('');
+
+  return `
+    <p class="label">Chat</p>
+    <div class="card chat" id="chat">${
+      lines === '' ? '<p class="lede" style="font-size:.85rem">Nothing said yet.</p>' : lines
+    }</div>
+    ${
+      open
+        ? `<div class="row chat-send">
+             <input type="text" id="say" maxlength="240" autocomplete="off"
+               placeholder="Say something" aria-label="Your message" />
+             <button ${act('say')}>Send</button>
+           </div>`
+        : `<p class="hint">${esc(shut)}</p>`
+    }`;
 }
 
 /** Asking before leaving, because a round cannot be rejoined from the menu. */

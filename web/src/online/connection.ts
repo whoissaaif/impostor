@@ -11,6 +11,7 @@
  * exercised by unplugging a real phone is a reconnect policy nobody checks.
  */
 import type { Intent, Message, RoomView } from '@impostor/shared/protocol';
+import { PROTOCOL_VERSION } from '@impostor/shared/protocol';
 import { isCode, normaliseCode } from '@impostor/shared/codes';
 
 /** Where a member's token for one room is kept. Never in the URL. */
@@ -237,6 +238,17 @@ export function connect(options: ConnectionOptions): Connection {
   function receive(msg: Message): void {
     switch (msg.t) {
       case 'joined':
+        // The room says which protocol it speaks and, until now, nobody
+        // listened. The page and the room deploy separately, so after every
+        // release there is a window where an open tab is older than the room
+        // it is talking to — and a client drawing a field the room has never
+        // sent crashes instead of saying anything. Refusing here turns that
+        // into one sentence asking for a reload.
+        if (msg.version !== PROTOCOL_VERSION) {
+          options.onError('VERSION', `Room speaks v${msg.version}, this page v${PROTOCOL_VERSION}`);
+          shut('closed');
+          return;
+        }
         name = name.trim();
         seated = true;
         store.set(tokenKey(code), msg.token);

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Intent, Message, RoomView } from '@impostor/shared/protocol';
+import { PROTOCOL_VERSION } from '@impostor/shared/protocol';
 import { seeded } from '@impostor/shared/game/model';
 import {
   backoffMs,
@@ -60,6 +61,7 @@ const memoryStore = (): TokenStore & { map: Map<string, string> } => {
 const aView = (over: Partial<RoomView> = {}): RoomView => ({
   code: 'ABCD',
   lastResult: null,
+    chat: [],
   you: { id: 0, name: 'Aisha', isHost: true, ready: false },
   members: [{ id: 0, name: 'Aisha', connected: true, ready: false, isHost: true }],
   rules: {
@@ -129,7 +131,7 @@ class Harness {
   /** Open, join, and be seated. */
   settle(token = 'tok-1'): void {
     this.sock.onopen?.();
-    this.sock.deliver({ t: 'joined', you: 0, token, code: 'ABCD', version: 1 });
+    this.sock.deliver({ t: 'joined', you: 0, token, code: 'ABCD', version: PROTOCOL_VERSION });
     this.sock.deliver({ t: 'room', v: aView(), rev: 1 });
   }
 }
@@ -396,5 +398,27 @@ describe('a room that is not there', () => {
     // Two misses is a flaky network, not a missing room.
     expect(conn.status).toBe('reconnecting');
     expect(h.errors).toEqual([]);
+  });
+});
+
+describe('a room speaking a different protocol', () => {
+  it('says so and stops, rather than drawing a frame it cannot read', () => {
+    const h = new Harness();
+    const conn = h.start();
+    h.sock.onopen?.();
+    // The page and the room deploy separately, so after a release an open tab
+    // can be older than the room. Crashing on a missing field is the failure
+    // this replaces.
+    h.sock.deliver({ t: 'joined', you: 0, token: 'tok-1', code: 'ABCD', version: 99 });
+    expect(h.errors.at(-1)).toMatchObject({ code: 'VERSION' });
+    expect(conn.status).toBe('closed');
+  });
+
+  it('lets the matching one through', () => {
+    const h = new Harness();
+    const conn = h.start();
+    h.settle();
+    expect(h.errors).toEqual([]);
+    expect(conn.status).toBe('joined');
   });
 });
