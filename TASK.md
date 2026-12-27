@@ -350,6 +350,12 @@ language states and the web already followed — shadow present means actionable
 while the padding still reserves the room so the button does not jump when it
 unlocks.
 
+**The cards got a face, and the caption went.** Three blank cards and a dot
+said nothing: an empty card is not something the two others have and the marked
+one does not. Each plain card now carries two bars of unequal length, which is
+the shape writing makes, and the marked one keeps the disc. With the drawing
+saying it, the caption under it was repeating itself, so it is gone.
+
 ## 13. The home glyph is not good enough — `done`
 
 **The cross.** Drawn, as a vector drawable on Android and the identical path
@@ -472,7 +478,7 @@ the wrong one", so the card stays unread: marking it seen would let a single
 mis-tap cost a player their word for the whole round, with nothing on screen to
 say why.
 
-## 19. Raise the player cap from 10 to 20 — `todo`
+## 19. Raise the player cap from 10 to 20 — `done`
 
 The constant itself is two lines — `GameSettings.MAX_PLAYERS` and the
 `MAX_PLAYERS` in `web/src/game/model.ts`, which everything else reads. Changing
@@ -517,10 +523,78 @@ card grid and roster scroll, the setup screen's "Add player" and the impostor
 stepper both read the cap, and both engine test suites loop
 `MIN_PLAYERS..MAX_PLAYERS` so they widen on their own.
 
+### What was done, and what was decided
+
+The constant is 20 on both builds. Of the five problems above, three were
+fixed, one was decided and one is left open deliberately.
+
+**The parity meter wraps.** `ParityPips` is a `FlowRow` now, and the web `.pips`
+has `flex-wrap`. Wrapping rather than shrinking the pips keeps one pip the same
+size whatever the table, so the meter is still read by counting.
+
+A second fault only showed on the phone: the meter used to sit at the end of
+the row holding the lap label, and a wrapping meter claims the full width,
+which left the label as a column of single letters — `L A P 1 O F 2`. The meter
+has its own line now at all three places it appears. At twenty pips it could
+never have shared one.
+
+**The impostor cap stays at one per three players**, so twenty players may take
+six. It was checked rather than assumed: `RoundEngineTest`'s sweep over
+`MIN_PLAYERS..MAX_PLAYERS` now covers 3..20 and every impostor count up to the
+cap, and the parity guarantee holds at all of them — emptying the impostor team
+always leaves an innocent standing. Six impostors was played on a phone; the
+card lists five partners and fits. The fixture of ten names was the only thing
+that broke, which is why it is now twenty with a `check` on the size.
+
+**There is a fifteen-minute lap.** Ten minutes was the longest, which is thirty
+seconds a head at twenty players. Adding a choice is backwards compatible —
+every stored value stays valid — and the chips wrap, since four no longer fit
+one row on a narrow phone.
+
+**Voting is unchanged, and that is the open question.** Plurality with twenty
+voters and nineteen candidates does scatter, and someone can go out on two
+votes. Nothing about it is broken — the tie rule still resolves — but whether
+it is still a good rule at that size is a judgement about the game, not about
+the code, and it wants a table rather than a commit. The same goes for the
+length of a round: twenty reveals and twenty ballots is a lot of handing one
+phone about, and a different flow for large tables is a design question of its
+own.
+
 Also needs updating: `README.md` and `CONTRIBUTING.md` both open with "3–10
 players", and the README's rules section says "1 to 3 impostors".
 
 ## 20. Hold to reveal, so a mis-tap exposes nothing — `done`
+
+**Revised: it is a card now, not a panel.** The first build was a wide, short
+surface that turned over — the right mechanic at the wrong size. It is one
+object at a playing card's proportion, filling the width and turning about its
+own axis, and the two faces are the same outline so the turn reads as one card
+rather than two being swapped.
+
+The turn is also the one eased movement in the app and the only one that is not
+short: 450ms on a front-loaded curve. A card has mass, and at 180ms it snapped
+like a switch.
+
+The impostor's hint and partner list used to be separate panels under the card.
+They are notes set into the card itself now. That is not only tidier: the
+partner list is the tell — only an impostor has one — so a loose panel under
+the cover would have had to be covered separately to be safe.
+
+**The web turns a real card.** Both faces are in the tree, each hiding its own
+back, which is the mechanic a physical card has and what `display: none` could
+not do. The cost is that the word is in the DOM while the card is face down,
+which on the web build is no exposure at all — it is already in memory and in
+localStorage. What had to be kept was the accessibility tree, and `inert` on
+the face that is turned away does it. There is a test that the flag follows the
+card both ways: one left behind on a face that is now towards the reader would
+silence the card it exists to protect.
+
+One bug worth recording, found on the phone and invisible in the source: the
+reveal drew a blank card around the real one. `HoldToReveal` wrapped its
+content in a card face, and the content already was one. Two composables that
+each draw a complete card compose into a card in a card.
+
+
 
 Done on both builds. The reveal screen is unchanged in shape: it still opens on
 one player's card and still ends in "Got it — pass it on". The card simply

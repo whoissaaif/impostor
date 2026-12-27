@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -307,21 +308,29 @@ fun ParityPips(
     var leaving by remember(justOut) { mutableStateOf(justOut != null) }
     LaunchedEffect(justOut) { leaving = false }
 
-    Row(
+    // Wraps, because at the top of the range this is twenty pips, a "vs" and
+    // up to six more: a plain row of them is about 400dp wide and a phone is
+    // not. Wrapping rather than shrinking the pips keeps one pip the same size
+    // whatever the table, so the meter is read by counting and not by area.
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(innocents) { Pip(ArcadeSuccess) }
         if (justOut == PlayerRole.INNOCENT) Pip(ArcadeSuccess, present = leaving)
         if (impostors > 0 || justOut == PlayerRole.IMPOSTOR) {
-            Spacer(Modifier.width(6.dp))
+            // Padding rather than spacers: in a flow each spacer is an item of
+            // its own and can be the thing that wraps, leaving a line that
+            // starts with a gap.
             Text(
                 text = "vs",
                 style = MaterialTheme.typography.labelSmall,
                 color = ArcadeMuted,
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .padding(horizontal = 4.dp),
             )
-            Spacer(Modifier.width(6.dp))
             repeat(impostors) { Pip(ArcadeDanger) }
             if (justOut == PlayerRole.IMPOSTOR) Pip(ArcadeDanger, present = leaving)
         }

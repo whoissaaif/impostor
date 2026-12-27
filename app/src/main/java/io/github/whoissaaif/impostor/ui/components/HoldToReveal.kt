@@ -1,6 +1,6 @@
 package io.github.whoissaaif.impostor.ui.components
 
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -10,11 +10,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,16 +48,26 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 import io.github.whoissaaif.impostor.ui.theme.ImpostorTheme
 
 /**
- * Hands a secret over face down: [content] is drawn only while a finger is held
- * on the card, or while the table has asked for it to stay up.
+ * Hands a secret over face down on a card the size of a card: [content] fills
+ * the face and is drawn only while a finger is held on it, or while the table
+ * has asked for it to stay up.
  *
- * Three things about this are deliberate and easy to undo by accident.
+ * Four things about this are deliberate and easy to undo by accident.
+ *
+ * **It is a card, not a panel.** The whole thing is one object at a playing
+ * card's proportion, turning about its own axis — which is the gesture the
+ * table already knows, and it is why the face is laid out to be read at arm's
+ * length rather than packed to the top of a wide box.
  *
  * **The cover swaps for the content rather than sitting over it.** An opaque
  * card on top would hide the word from eyes but not from TalkBack, which reads
  * the tree underneath — the secret would be spoken aloud to the room off a
  * screen that looks blank. Composing one or the other means a covered card has
- * no word in it to read.
+ * no word in it to read. It is also how the turn is done without the web's
+ * `backface-visibility`, which Compose has no equivalent of: the face is
+ * swapped at the halfway point, where the card is edge-on and neither side is
+ * legible, and the content's own layer is counter-rotated so it is not drawn
+ * as a mirror image.
  *
  * **The gesture is held by the outer box, which never leaves composition.**
  * Putting it on the cover would end the gesture the instant the cover swapped
@@ -69,7 +83,7 @@ import io.github.whoissaaif.impostor.ui.theme.ImpostorTheme
 fun HoldToReveal(
     onFirstLook: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     var held by remember { mutableStateOf(false) }
     var kept by remember { mutableStateOf(false) }
@@ -104,27 +118,22 @@ fun HoldToReveal(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(Arcade.Gap),
     ) {
-        // The card turns over rather than cutting. Paper being moved, not pixels
-        // dissolving: the whole card rotates about its own vertical axis, and
-        // the face is swapped at the halfway point where it is edge-on and
-        // nothing of either side is legible.
-        //
-        // This is also what keeps the swap honest. Only one face is ever
-        // composed, so a covered card still has no word in it for a screen
-        // reader to find; the content's own layer is counter-rotated so it is
-        // not drawn as a mirror image.
         val turn by animateFloatAsState(
             targetValue = if (visible) 180f else 0f,
-            animationSpec = tween(durationMillis = Arcade.TurnMillis, easing = LinearEasing),
+            animationSpec = tween(durationMillis = Arcade.FlipMillis, easing = Arcade.FlipEasing),
             label = "cardTurn",
         )
 
         Box(
             Modifier
                 .fillMaxWidth()
+                .aspectRatio(CardRatio)
                 .graphicsLayer {
                     rotationY = turn
-                    cameraDistance = 14f * this.density
+                    // Shallower than the default, which is so far back that a
+                    // half-turned card looks like a sliding door rather than a
+                    // card with a near edge and a far one.
+                    cameraDistance = 16f * this.density
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(
@@ -142,7 +151,16 @@ fun HoldToReveal(
             if (turn < 90f) {
                 FaceDownCard()
             } else {
-                Box(Modifier.graphicsLayer { rotationY = 180f }) { content() }
+                // Counter-rotated, or the face is drawn as its own mirror
+                // image. The content is the card — it brings its own
+                // [CardFace] — so nothing wraps it here; wrapping it put a
+                // blank card around the real one.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f },
+                    content = content,
+                )
             }
         }
 
@@ -158,6 +176,34 @@ fun HoldToReveal(
     }
 }
 
+/** A playing card's proportion, width over height. */
+private const val CardRatio = 0.70f
+
+/**
+ * One side of the card: the keyline, the hard shadow and the shape, in one
+ * place so the two faces cannot drift apart. They must match exactly — a turn
+ * that changed the card's outline halfway through would read as two cards being
+ * swapped rather than one being turned over.
+ */
+@Composable
+private fun CardFace(
+    modifier: Modifier = Modifier,
+    fill: androidx.compose.ui.graphics.Color = ArcadePaper,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shape = MaterialTheme.shapes.large
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .offsetShadow(shape)
+            .clip(shape)
+            .background(fill)
+            .border(Arcade.Keyline, ArcadeInk, shape)
+            .padding(24.dp),
+        content = content,
+    )
+}
+
 /**
  * The back of the card. Identical whatever is under it: the reveal cards are
  * coloured by role, so a cover that borrowed the card's own fill would announce
@@ -165,23 +211,34 @@ fun HoldToReveal(
  */
 @Composable
 private fun FaceDownCard() {
-    ArcadeSurface(color = ArcadePaper, contentPadding = 24.dp) {
-        Column {
-            Text("Face down", style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(Arcade.GapSmall))
+    CardFace {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "Face down",
+                style = MaterialTheme.typography.labelSmall,
+                color = ArcadeMuted,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.weight(1f))
             Text(
                 "Yours alone",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.displaySmall,
                 color = ArcadeInk,
-            )
-            Spacer(Modifier.height(Arcade.GapSmall))
-            Text(
-                "Hold a finger on this card to read it. Let go and it covers " +
-                    "itself, so it cannot be left face up when the phone moves on.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ArcadeMuted,
+                textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(Arcade.Gap))
+            Text(
+                "Hold a finger on the card to read it. Let go and it turns back " +
+                    "over, so it cannot be left face up when the phone moves on.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ArcadeMuted,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.weight(1f))
             // A marked strip at the foot of the card, because a thumb lands
             // where it is told to and anything above it stays clear of the hand.
             Box(
@@ -190,7 +247,7 @@ private fun FaceDownCard() {
                     .clip(MaterialTheme.shapes.extraSmall)
                     .background(ArcadeAccent)
                     .border(Arcade.Keyline, ArcadeInk, MaterialTheme.shapes.extraSmall)
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 14.dp),
             ) {
                 Text(
                     "HOLD HERE",
@@ -235,6 +292,57 @@ private fun ArcadePill(text: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The face of a dealt card: a label at the head, the thing itself in the
+ * middle, and whatever else the role carries at the foot.
+ *
+ * Shared by both roles so the two cards are the same object in two colours.
+ * The word and the word IMPOSTOR sit in exactly the same place, which matters
+ * at a table: a glance from across it reads the position before the colour,
+ * and two cards whose big text sat at different heights would be tellable
+ * apart from a seat away.
+ */
+@Composable
+fun RevealCardFace(
+    label: String,
+    headline: String,
+    body: String,
+    fill: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    foot: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    CardFace(modifier = modifier, fill = fill) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ArcadeInk,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                headline,
+                style = MaterialTheme.typography.displayMedium,
+                color = ArcadeInk,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(Arcade.GapSmall))
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ArcadeInk,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.weight(1f))
+            if (foot != null) foot()
+        }
+    }
+}
+
 @Preview(showBackground = true, backgroundColor = 0xFFF4EFE2, widthDp = 390)
 @Composable
 private fun HoldToRevealPreview() {
@@ -245,10 +353,12 @@ private fun HoldToRevealPreview() {
                 .padding(Arcade.ScreenPadding),
         ) {
             HoldToReveal(onFirstLook = {}) {
-                ArcadeSurface(color = ArcadeSuccess, contentPadding = 24.dp) {
-                    Text("Your word", style = MaterialTheme.typography.labelSmall)
-                    Text("COFFEE", style = MaterialTheme.typography.displayMedium)
-                }
+                RevealCardFace(
+                    label = "Your word",
+                    headline = "Coffee",
+                    body = "Everyone has this except the impostor.",
+                    fill = ArcadeSuccess,
+                )
             }
         }
     }

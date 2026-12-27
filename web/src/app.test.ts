@@ -30,9 +30,9 @@ function click(act: string): void {
  * card, because a finger that slides off before lifting releases elsewhere.
  */
 function holdCard(): void {
-  const cover = app().querySelector('.hold-cover');
-  if (!cover) throw new Error(`No face-down card on screen. Page reads: ${page().slice(0, 300)}`);
-  cover.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  const card = app().querySelector('.flip');
+  if (!card) throw new Error(`No card on screen. Page reads: ${page().slice(0, 300)}`);
+  card.dispatchEvent(new Event('pointerdown', { bubbles: true }));
 }
 
 function releaseCard(): void {
@@ -426,7 +426,7 @@ describe('leaving a round', () => {
     for (let card = 0; card < 5 && shown === null; card++) {
       click('open');
       holdCard();
-      shown = app().querySelector('.hold-body .card.success .big')?.textContent?.trim() ?? null;
+      shown = app().querySelector('.flip-front.success .big')?.textContent?.trim() ?? null;
       releaseCard();
       click('seen');
     }
@@ -445,28 +445,32 @@ describe('the face-down reveal card', () => {
     click('open');
   }
 
-  const faceOf = () => app().querySelector<HTMLElement>('.reveal')?.dataset['face'];
-  const secret = () => app().querySelector<HTMLElement>('.hold-body')?.textContent ?? '';
+  const faceOf = () => app().querySelector<HTMLElement>('.flip')?.dataset['face'];
+  const secret = () => app().querySelector<HTMLElement>('.flip-front')?.textContent ?? '';
 
   it('hands the card over face down, with the secret shut in the hidden half', () => {
     openFirstCard();
     expect(faceOf()).toBe('down');
 
-    // jsdom applies no CSS, so "not drawn" cannot be read off the page text:
-    // `textContent` reports display:none content too. What can be asserted is
-    // that nothing of the secret is in the half that *is* drawn. The rule that
-    // hides the other half is in the stylesheet, and hiding it with display is
-    // what keeps it out of the accessibility tree as well as off the screen.
-    const cover = app().querySelector<HTMLElement>('.hold-cover')!;
-    expect(cover.textContent).toContain('HOLD HERE');
-    expect(cover.textContent).not.toContain('Your word');
-    expect(cover.textContent).not.toContain('You are the');
+    // jsdom applies no CSS, so "not drawn" cannot be read off the page text.
+    // What can be asserted is the structure the turn relies on: the secret
+    // lives on the far face, the near one has none of it, and the far one is
+    // `inert` — which is what keeps a covered card from being read aloud off
+    // a screen that looks blank, now that both faces are in the tree.
+    const back = app().querySelector<HTMLElement>('.flip-back')!;
+    const front = app().querySelector<HTMLElement>('.flip-front')!;
+    expect(back.textContent).toContain('HOLD HERE');
+    expect(back.textContent).not.toContain('Your word');
+    expect(back.textContent).not.toContain('You are the');
     expect(secret()).toMatch(/Your word|You are the/);
+    expect(front.hasAttribute('inert')).toBe(true);
+    expect(front.getAttribute('aria-hidden')).toBe('true');
+    expect(back.hasAttribute('inert')).toBe(false);
 
-    // The reveal cards are coloured by role, so a cover that borrowed the
+    // The reveal cards are coloured by role, so a back that borrowed the
     // card's own fill would name the impostor before a word was read.
-    expect(cover.className).not.toContain('success');
-    expect(cover.className).not.toContain('danger');
+    expect(back.className).not.toContain('success');
+    expect(back.className).not.toContain('danger');
   });
 
   it('refuses to let a card be confirmed before it has been read', () => {
@@ -487,6 +491,25 @@ describe('the face-down reveal card', () => {
     expect(faceOf()).toBe('down');
     // Released, but read: the card does not have to be held again to confirm.
     expect(has('seen')).toBe(true);
+  });
+
+  it('moves inert to whichever face is turned away', () => {
+    // The turn is the only thing hiding the far face, and a transform hides
+    // nothing from a screen reader. This is what does, and it has to follow
+    // the card both ways — an inert flag left behind on a face that is now
+    // towards the reader silences the card it is meant to protect.
+    openFirstCard();
+    const back = () => app().querySelector<HTMLElement>('.flip-back')!;
+    const front = () => app().querySelector<HTMLElement>('.flip-front')!;
+
+    holdCard();
+    expect(front().hasAttribute('inert')).toBe(false);
+    expect(back().hasAttribute('inert')).toBe(true);
+    expect(back().getAttribute('aria-hidden')).toBe('true');
+
+    releaseCard();
+    expect(front().hasAttribute('inert')).toBe(true);
+    expect(back().hasAttribute('inert')).toBe(false);
   });
 
   it('covers the card when the finger slides off, not only when it lifts', () => {

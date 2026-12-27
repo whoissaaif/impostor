@@ -272,8 +272,13 @@ input[type='text']:focus-visible {
 }
 
 /* The parity meter. It only works because a role is revealed on elimination. */
+/* Wraps: at the top of the range this is twenty pips, a "vs" and up to six
+   more, which no phone is wide enough for in one line. Wrapping rather than
+   shrinking keeps one pip the same size whatever the table, so the meter is
+   read by counting and not by area. */
 .pips {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
 }
@@ -401,6 +406,38 @@ input[type='text']:focus-visible {
   justify-content: center;
 }
 
+/* What is written on an innocent's card, with the word itself set aside. Two
+   bars rather than one: a single bar is a dash, and two of unequal length is
+   the shape writing makes. Three empty cards and a dot would say nothing — an
+   empty card is not something the others have and the marked one does not. */
+.hand .bars {
+  display: block;
+  width: 54%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  position: relative;
+}
+
+.hand .bars::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 67%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+
+.hand > div:nth-child(1),
+.hand > div:nth-child(2) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .hand .dot {
   width: 40%;
   aspect-ratio: 1;
@@ -409,13 +446,103 @@ input[type='text']:focus-visible {
   border: var(--keyline) solid var(--ink);
 }
 
-/* The reveal, handed over face down.
-   Both halves are in the markup and one is display:none — which keeps the
-   secret out of the accessibility tree as well as off the screen, and lets the
-   flip happen without a re-render tearing the element out from under a finger. */
-.reveal[data-face='down'] .hold-body,
-.reveal[data-face='up'] .hold-cover {
-  display: none;
+/* The reveal: one card with two faces, turned over.
+
+   The inner element rotates and each face hides its own back, which is what a
+   physical card does. `inert` on the face that is turned away is what keeps
+   the secret out of the accessibility tree — without it a covered card is read
+   aloud to the room off a screen that looks blank.
+
+   The turn is the one eased movement in the app, and the one that is not
+   short. A card has mass; the curve is front-loaded so the wait to read it
+   does not feel like the full 450ms. */
+.flip {
+  perspective: 1200px;
+  width: 100%;
+  aspect-ratio: 0.7;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.flip[data-face='up'] .flip-inner {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px;
+  text-align: center;
+  background: var(--paper);
+  border: var(--keyline) solid var(--ink);
+  border-radius: var(--radius-large, var(--radius));
+  box-shadow: var(--shadow) var(--shadow) 0 var(--ink);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-front {
+  transform: rotateY(180deg);
+}
+
+/* The headline sits in the middle of the card whichever role drew it: at a
+   table the position is read before the colour, and two cards whose big text
+   sat at different heights would be tellable apart from a seat away. */
+.flip-middle {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.flip-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flip-face .big {
+  font-size: clamp(2rem, 11vw, 3rem);
+}
+
+.flip-face p {
+  margin: 0;
+}
+
+/* A note set into the card's own fill, rather than more text in the same
+   colour: it has to read as a separate thing stuck on. */
+.note {
+  background: var(--paper);
+  border: var(--keyline) solid var(--ink);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.note.spent {
+  background: var(--spent);
+  color: var(--spent-ink);
+}
+
+.note-value {
+  font-family: var(--display, inherit);
+  font-weight: 700;
+  font-size: 1.15rem;
 }
 
 .hold-cover {

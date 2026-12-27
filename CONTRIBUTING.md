@@ -1,7 +1,7 @@
 # Contributing
 
 Impostor is a pass-the-phone social deduction party game for Android, with a
-static web build for GitHub Pages. One device, 3–10 players, clues spoken aloud.
+static web build for GitHub Pages. One device, 3–20 players, clues spoken aloud.
 
 - Package: `io.github.whoissaaif.impostor` · minSdk 30 · compileSdk/targetSdk 37
 - Stack: AGP 9.4.1 (Kotlin built in, no separate Kotlin Android plugin), Kotlin
@@ -235,6 +235,24 @@ Hold room back for anything rotated. Layout measures a rotated element square
 and its corners then swing outside that box — at 11 degrees a card stands about
 17dp proud on each outer edge. Measure against the full width and the ends of
 the composition run off the screen while the source still looks right.
+
+### The reveal card
+
+It is a card, at a card's proportion, turning about its own axis — not a panel
+that swaps its contents. Everything a role carries rides on the card, including
+the impostor's hint and partners: a loose panel underneath would need covering
+separately, and the partner list alone names the impostor.
+
+The two faces must share an outline exactly. A turn that changes the card's
+shape halfway through reads as two cards being swapped.
+
+Android composes one face or the other and swaps at 90 degrees, because Compose
+has no `backface-visibility`; the content is counter-rotated so it is not drawn
+mirrored. The web keeps both faces and hides each one's back, and therefore has
+to put `inert` on whichever is turned away — a transform hides nothing from a
+screen reader. Do not let either build wrap the content in a second card face:
+both the component and the face it is given draw a complete card, and nesting
+them puts a blank card around the real one.
 
 ### Drawn glyphs
 

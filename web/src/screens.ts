@@ -180,15 +180,14 @@ export function menuScreen(_s: Session): string {
   //
   // No Exit here, and that is not an oversight: a tab closes itself.
   return `
-    <p class="label">A party game for 3&ndash;10</p>
+    <p class="label">A party game for 3&ndash;20</p>
     <h1>Impostor</h1>
     <p class="lede">One device. One secret word. Someone here does not have it.</p>
     <div class="hand" aria-hidden="true">
-      <div></div>
-      <div></div>
+      <div><span class="bars"></span></div>
+      <div><span class="bars"></span></div>
       <div><span class="dot"></span></div>
     </div>
-    <p class="label">One of these is not like the others</p>
     <button class="wide" ${act('new-game')}>New game</button>
     <button class="info wide" ${act('continue')}>Continue game</button>
     <button class="paper wide" ${act('settings')}>Settings</button>
@@ -602,48 +601,68 @@ export function revealCardScreen(s: Session, r: RoundState, playerId: number): s
   const hint = r.impostorHints.get(playerId);
   const partners = partnersFor(r, playerId);
 
-  const body =
+  // One card with two faces, turned over rather than swapped out: the inner
+  // element rotates and each face hides its own back, which is the mechanic a
+  // physical card has.
+  //
+  // The cost, against the display:none this replaced, is that the word is in
+  // the DOM while the card is face down. That is not the exposure it looks
+  // like — on the web build the word is already in memory and in localStorage,
+  // so the DOM adds nothing a devtools window did not already have. What did
+  // have to be kept is the accessibility tree: `inert` takes the face that is
+  // turned away out of it, and out of the tab order, so a covered card is not
+  // read aloud to the room off a screen that looks blank.
+  const face =
     word !== null
-      ? `<div class="card success" style="padding:22px">
+      ? `<div class="flip-face flip-front success">
           <span class="label">Your word</span>
-          <div class="big">${esc(word)}</div>
-          <p>Everyone has this except the impostor${r.settings.impostorCount > 1 ? 's' : ''}.</p>
+          <div class="flip-middle"><div class="big">${esc(word)}</div>
+            <p>Everyone has this except the impostor${
+              r.settings.impostorCount > 1 ? 's' : ''
+            }.</p></div>
+          <div class="flip-foot"></div>
         </div>`
-      : `<div class="card danger" style="padding:22px">
+      : `<div class="flip-face flip-front danger">
           <span class="label">You are the</span>
-          <div class="big">IMPOSTOR</div>
-          <p>Everyone else shares a word. Work out what it is without giving yourself away.</p>
-        </div>
-        ${
-          hint
-            ? `<div class="card info"><span class="label">Your only hint</span>
-                <div class="card-title" style="font-size:1.6rem">${esc(hint)}</div></div>`
-            : `<div class="card spent"><div class="card-title">No hint this round</div>
-                <p>The table turned hints off. You are going in blind.</p></div>`
-        }
-        ${
-          partners.length > 0
-            ? `<div class="card"><span class="label">With you</span>
-                <div class="card-title">${esc(partners.join(' \u00b7 '))}</div></div>`
-            : ''
-        }`;
+          <div class="flip-middle"><div class="big">IMPOSTOR</div>
+            <p>Everyone else shares a word. Work out what it is without giving
+              yourself away.</p></div>
+          <div class="flip-foot">
+            ${
+              hint
+                ? `<div class="note"><span class="label">Your only hint</span>
+                    <div class="note-value">${esc(hint)}</div></div>`
+                : `<div class="note spent"><span class="label">Your only hint</span>
+                    <div class="note-value">None &mdash; the table turned hints off</div></div>`
+            }
+            ${
+              partners.length > 0
+                ? `<div class="note"><span class="label">With you</span>
+                    <div class="note-value">${esc(partners.join(' \u00b7 '))}</div></div>`
+                : ''
+            }
+          </div>
+        </div>`;
 
-  const cover = `
-    <div class="card hold-cover">
-      <span class="label">Face down</span>
-      <div class="card-title">Yours alone</div>
-      <p>Hold a finger on this card to read it. Let go and it covers itself, so
-        it cannot be left face up when the device moves on.</p>
-      <div class="hold-strip">HOLD HERE</div>
-    </div>`;
+  const up = s.cardKept;
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Keep this to yourself</p>
     <h2>${esc(who.name)}</h2>
-    <div class="reveal" data-face="${s.cardKept ? 'up' : 'down'}">
-      ${cover}
-      <div class="hold-body">${body}</div>
+    <div class="flip" data-face="${up ? 'up' : 'down'}">
+      <div class="flip-inner">
+        <div class="flip-face flip-back"${up ? ' inert aria-hidden="true"' : ''}>
+          <span class="label">Face down</span>
+          <div class="flip-middle">
+            <div class="card-title">Yours alone</div>
+            <p>Hold a finger on the card to read it. Let go and it turns back
+              over, so it cannot be left face up when the device moves on.</p>
+          </div>
+          <div class="flip-foot"><div class="hold-strip">HOLD HERE</div></div>
+        </div>
+        ${up ? face : face.replace('class="flip-face', 'inert aria-hidden="true" class="flip-face')}
+      </div>
     </div>
     <button class="paper" ${act('hold-keep')}>
       ${s.cardKept ? 'Cover it again' : 'Show it without holding'}
@@ -682,10 +701,8 @@ export function clueScreen(
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <div class="row between">
-      <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${r.settings.clueLaps}`}</span>
-      ${pips(aliveInnocents(r), aliveImpostors(r))}
-    </div>
+    <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${r.settings.clueLaps}`}</span>
+    ${pips(aliveInnocents(r), aliveImpostors(r))}
     ${
       phase.tieBreak
         ? `<div class="card danger"><div class="card-title">The vote deadlocked</div>
@@ -725,7 +742,8 @@ export function discussionScreen(r: RoundState, seconds: number | null): string 
             <div class="big">${formatClock(seconds)}</div></div>`
     }
     <div class="card">
-      <div class="row between"><span class="card-title">Still in</span>${pips(aliveInnocents(r), aliveImpostors(r))}</div>
+      <div class="card-title">Still in</div>
+      ${pips(aliveInnocents(r), aliveImpostors(r))}
       <p>${esc(alive(r).map((p) => p.name).join(' \u00b7 '))}</p>
     </div>
     <button class="wide" ${act('open-vote')}>Vote now</button>`;
@@ -811,7 +829,8 @@ export function eliminationScreen(r: RoundState, phase: Extract<Phase, { kind: '
         ${phase.wasImpostor ? 'was an IMPOSTOR' : 'was INNOCENT'}</div>
     </div>
     <div class="card">
-      <div class="row between"><span class="card-title">Still in</span>${pips(aliveInnocents(r), aliveImpostors(r))}</div>
+      <div class="card-title">Still in</div>
+      ${pips(aliveInnocents(r), aliveImpostors(r))}
       <p class="lede">${esc(note)}</p>
     </div>
     <button class="wide ${impostorsAtParity(r) ? 'danger' : ''}" ${act('resolve')}>

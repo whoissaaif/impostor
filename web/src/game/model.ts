@@ -48,7 +48,15 @@ export interface GameSettings {
 }
 
 export const MIN_PLAYERS = 3;
-export const MAX_PLAYERS = 10;
+/**
+ * Twenty, not ten. The number is cheap; the cost is elsewhere and is handled:
+ * the parity meter wraps, and there is a 15-minute lap, because the longest
+ * lap used to leave a table of 20 thirty seconds a head to say one word in.
+ * PLAYERS_PER_IMPOSTOR is unchanged, so 20 players may take six impostors —
+ * the same ratio the game has always had, and it is the ratio the parity
+ * guarantee rests on, not the count.
+ */
+export const MAX_PLAYERS = 20;
 export const MIN_LAPS = 1;
 export const MAX_LAPS = 3;
 
@@ -63,7 +71,7 @@ export const PLAYERS_PER_IMPOSTOR = 3;
  * pressure on that player rather than pace for the table, and it needed the app
  * to know whose turn it was.
  */
-export const LAP_TIMER_CHOICES = [180, 300, 600] as const;
+export const LAP_TIMER_CHOICES = [180, 300, 600, 900] as const;
 export const DEFAULT_LAP_TIMER = 300;
 
 /**

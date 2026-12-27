@@ -201,20 +201,15 @@ fun EliminationScreen(vm: GameViewModel, state: RoundState, phase: Phase.Elimina
         }
 
         ArcadeSurface {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Still in",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                ParityPips(
-                    innocents = state.aliveInnocents,
-                    impostors = state.aliveImpostors,
-                    // The meter is seen to lose the pip rather than simply
-                    // being a pip shorter than it was on the vote screen.
-                    justOut = if (phase.wasImpostor) Role.IMPOSTOR else Role.INNOCENT,
-                )
-            }
+            Text("Still in", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(Arcade.GapSmall))
+            ParityPips(
+                innocents = state.aliveInnocents,
+                impostors = state.aliveImpostors,
+                // The meter is seen to lose the pip rather than simply being
+                // a pip shorter than it was on the vote screen.
+                justOut = if (phase.wasImpostor) Role.IMPOSTOR else Role.INNOCENT,
+            )
             Spacer(Modifier.height(Arcade.GapSmall))
             Text(
                 when {

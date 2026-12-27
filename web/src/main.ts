@@ -628,19 +628,43 @@ app.addEventListener('click', (event) => {
  * the same way the editor's save button is.
  */
 function faceCard(up: boolean): void {
-  const panel = app!.querySelector<HTMLElement>('.reveal');
+  const panel = app!.querySelector<HTMLElement>('.flip');
   if (!panel) return;
   panel.dataset['face'] = up ? 'up' : 'down';
+
+  // Both faces are in the tree for the turn to work, so the one facing away
+  // has to be taken out of the accessibility tree by hand. Without this a
+  // covered card is still read aloud, off a screen that looks blank.
+  const back = panel.querySelector<HTMLElement>('.flip-back');
+  const front = panel.querySelector<HTMLElement>('.flip-front');
+  setAway(back, up);
+  setAway(front, !up);
+
   if (!up) return;
   session.cardLooked = true;
   const confirm = app!.querySelector<HTMLButtonElement>('button[data-act="seen"]');
   if (confirm) confirm.disabled = false;
 }
 
+/** Takes a face that is turned away out of the tree, or puts it back. */
+function setAway(face: HTMLElement | null, away: boolean): void {
+  if (!face) return;
+  if (away) {
+    face.setAttribute('inert', '');
+    face.setAttribute('aria-hidden', 'true');
+  } else {
+    face.removeAttribute('inert');
+    face.removeAttribute('aria-hidden');
+  }
+}
+
 app.addEventListener('pointerdown', (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  if (!target.closest('.hold-cover')) return;
+  // The whole card is the handle, not the cover alone: once it has turned,
+  // the face under the finger is the front, and a card that stopped listening
+  // halfway through its own turn would drop back under a stationary thumb.
+  if (!target.closest('.flip')) return;
   faceCard(true);
 });
 

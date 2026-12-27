@@ -18,9 +18,19 @@ class RoundEngineTest {
 
     // ------------------------------------------------------------- fixtures
 
+    // One per seat at the largest table the game allows. The sweep over
+    // MIN_PLAYERS..MAX_PLAYERS indexes straight into this, so a list that is
+    // short fails as an index error rather than as the thing under test.
     private val names = listOf(
         "Aisha", "Ben", "Carla", "Dan", "Eve", "Finn", "Gus", "Hana", "Ivan", "Jo",
+        "Kemi", "Luca", "Mina", "Nils", "Omar", "Pia", "Quinn", "Rosa", "Sven", "Tara",
     )
+
+    init {
+        check(names.size >= GameSettings.MAX_PLAYERS) {
+            "The roster fixture needs a name for every seat"
+        }
+    }
 
     private val word = SecretWord("Elephant", listOf("memory", "circus", "ivory"), "animals")
 

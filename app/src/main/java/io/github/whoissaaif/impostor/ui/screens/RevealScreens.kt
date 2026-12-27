@@ -12,6 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,12 +29,16 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeChip
 import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
 import io.github.whoissaaif.impostor.ui.components.HoldToReveal
+import io.github.whoissaaif.impostor.ui.components.RevealCardFace
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
+import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
+import io.github.whoissaaif.impostor.ui.theme.ArcadeSpent
+import io.github.whoissaaif.impostor.ui.theme.ArcadeSpentInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
 /**
@@ -135,66 +143,38 @@ fun RevealCardScreen(vm: GameViewModel, state: RoundState, playerId: Int) {
             onFirstLook = { looked = true },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Arcade.Gap)) {
-                if (word != null) {
-                    ArcadeSurface(color = ArcadeSuccess, contentPadding = 24.dp) {
-                        Text("Your word", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(Arcade.GapSmall))
-                        Text(
-                            word,
-                            style = MaterialTheme.typography.displayMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(Arcade.GapSmall))
-                        Text(
-                            "Everyone has this except the impostor" +
-                                if (state.settings.impostorCount > 1) "s." else ".",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                } else {
-                    ArcadeSurface(color = ArcadeDanger, contentPadding = 24.dp) {
-                        Text("You are the", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(Arcade.GapSmall))
-                        Text(
-                            "IMPOSTOR",
-                            style = MaterialTheme.typography.displayMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(Arcade.GapSmall))
-                        Text(
-                            "Everyone else shares a word. Work out what it is without " +
-                                "giving yourself away.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    if (hint != null) {
-                        ArcadeSurface(color = ArcadeInfo) {
-                            Text("Your only hint", style = MaterialTheme.typography.labelSmall)
-                            Spacer(Modifier.height(4.dp))
-                            Text(hint, style = MaterialTheme.typography.headlineLarge)
-                        }
-                    } else {
-                        ArcadeSurface(spent = true) {
-                            Text("No hint this round", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "The table turned hints off. You are going in blind.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
+            if (word != null) {
+                RevealCardFace(
+                    label = "Your word",
+                    headline = word,
+                    body = "Everyone has this except the impostor" +
+                        if (state.settings.impostorCount > 1) "s." else ".",
+                    fill = ArcadeSuccess,
+                )
+            } else {
+                RevealCardFace(
+                    label = "You are the",
+                    headline = "IMPOSTOR",
+                    body = "Everyone else shares a word. Work out what it is " +
+                        "without giving yourself away.",
+                    fill = ArcadeDanger,
+                ) {
+                    // Both notes live on the card rather than under it. Loose
+                    // panels below would have to be covered separately, and
+                    // the partner list in particular is the tell: only an
+                    // impostor has one, so a glimpse of it names them without
+                    // the word ever being shown.
+                    CardNote(
+                        label = "Your only hint",
+                        value = hint ?: "None — the table turned hints off",
+                        spent = hint == null,
+                    )
                     if (partners.isNotEmpty()) {
-                        ArcadeSurface {
-                            Text("With you", style = MaterialTheme.typography.labelSmall)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                partners.joinToString(" \u00b7 "),
-                                style = MaterialTheme.typography.headlineSmall,
-                            )
-                        }
+                        Spacer(Modifier.height(Arcade.GapSmall))
+                        CardNote(
+                            label = if (partners.size > 1) "With you" else "With you",
+                            value = partners.joinToString(" \u00b7 "),
+                        )
                     }
                 }
             }
@@ -217,5 +197,37 @@ fun RevealCardScreen(vm: GameViewModel, state: RoundState, playerId: Int) {
             color = ArcadeMuted,
         )
         Spacer(Modifier.height(Arcade.Gap))
+    }
+}
+
+/**
+ * A line of secondary business on a reveal card: the hint, and who else is in.
+ *
+ * Paper on the card's own fill rather than more text in the same colour — the
+ * card is one flat field of pink and a note set into it has to read as a
+ * separate thing stuck on, not as a paragraph that happens to come last.
+ */
+@Composable
+private fun CardNote(label: String, value: String, spent: Boolean = false) {
+    val shape = MaterialTheme.shapes.small
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (spent) ArcadeSpent else ArcadePaper)
+            .border(Arcade.Keyline, ArcadeInk, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (spent) ArcadeSpentInk else ArcadeMuted,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.headlineSmall,
+            color = if (spent) ArcadeSpentInk else ArcadeInk,
+        )
     }
 }

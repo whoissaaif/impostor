@@ -80,13 +80,15 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
     }
 
     ArcadeScreen(home = vm::askToLeave) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ArcadeSectionLabel(
-                if (phase.tieBreak) "Tie-break lap" else "Lap ${phase.lap} of ${state.settings.clueLaps}",
-                modifier = Modifier.weight(1f),
-            )
-            ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
-        }
+        // The meter gets its own line rather than the end of this one. Twenty
+        // pips, a "vs" and six more is about 400dp at the top of the range —
+        // wider than a phone on its own, never mind sharing with a label. Put
+        // beside one it took the whole width and left the label a column of
+        // single letters.
+        ArcadeSectionLabel(
+            if (phase.tieBreak) "Tie-break lap" else "Lap ${phase.lap} of ${state.settings.clueLaps}",
+        )
+        ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
 
         if (phase.tieBreak) {
             ArcadeSurface(color = ArcadeDanger) {
@@ -212,14 +214,9 @@ fun DiscussionScreen(vm: GameViewModel, state: RoundState) {
         }
 
         ArcadeSurface {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Still in",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
-            }
+            Text("Still in", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(Arcade.GapSmall))
+            ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
             Spacer(Modifier.height(Arcade.GapSmall))
             Row(horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall)) {
                 Text(

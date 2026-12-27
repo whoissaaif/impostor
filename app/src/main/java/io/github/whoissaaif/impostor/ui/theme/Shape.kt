@@ -1,5 +1,6 @@
 package io.github.whoissaaif.impostor.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
@@ -45,8 +46,20 @@ object Arcade {
     /** How long a surface takes to bottom out under a finger. */
     const val PressMillis = 70
 
-    /** A card turning over, and a pip leaving the parity meter. */
+    /** A knob sliding, and a pip leaving the parity meter. */
     const val TurnMillis = 180
+
+    /**
+     * A whole card turning over in the hand.
+     *
+     * Longer than anything else here, and the one eased curve in the app. A
+     * card has mass: at 180ms it snaps like a flicked switch, and the point of
+     * the turn is that the table sees a card being handled. The curve is
+     * front-loaded, so most of the distance is covered early and the wait to
+     * read it does not feel like the full duration.
+     */
+    const val FlipMillis = 450
+    val FlipEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
     /** Half of the clock's thump in its last ten seconds. */
     const val ThumpMillis = 90

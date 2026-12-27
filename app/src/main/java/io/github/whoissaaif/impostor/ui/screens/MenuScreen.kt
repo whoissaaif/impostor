@@ -71,7 +71,7 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
     // the top, so what is lost is the cards' shoulders and they read as rising
     // off the bottom edge — which is how they are drawn anyway.
     ArcadeScreen(scrollable = false) {
-        ArcadeSectionLabel("A party game for 3\u201310")
+        ArcadeSectionLabel("A party game for 3\u201320")
         Text("Impostor", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
         Text(
             "One phone. One secret word. Someone at this table does not have it.",
@@ -157,29 +157,17 @@ private fun DealtHand(modifier: Modifier = Modifier) {
         // on each outer edge. Measuring against the full width looks right in
         // the source and clips both ends of the hand on a real phone.
         val widest = (maxWidth - TURN_ROOM + OVERLAP * 2) / 3 / CARD_RATIO
-        val tallest = maxHeight - TURN_ROOM - CAPTION_ROOM
+        val tallest = maxHeight - TURN_ROOM
         val cardHeight = minOf(widest, tallest).coerceIn(110.dp, 240.dp)
 
-        // The caption belongs to the hand, so it travels with it. Left outside
-        // this box it ends up pinned above the first button, where it reads as
-        // a caption for New game.
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .height(cardHeight)
-                    .align(Alignment.CenterHorizontally),
-                horizontalArrangement = Arrangement.spacedBy(-OVERLAP),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                HandCard(turn = -11f, lift = 0.dp, fill = ArcadePaper)
-                HandCard(turn = -2f, lift = cardHeight * 0.08f, fill = ArcadePaper)
-                HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
-            }
-            // Wider than the usual gap, because the bottom corner of a turned
-            // card hangs below the row's own box and would otherwise sit on
-            // the caption.
-            Spacer(Modifier.height(Arcade.Gap + TURN_ROOM / 3))
-            ArcadeSectionLabel("One of these is not like the others")
+        Row(
+            modifier = Modifier.height(cardHeight),
+            horizontalArrangement = Arrangement.spacedBy(-OVERLAP),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            HandCard(turn = -11f, lift = 0.dp, fill = ArcadePaper)
+            HandCard(turn = -2f, lift = cardHeight * 0.08f, fill = ArcadePaper)
+            HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
         }
     }
 }
@@ -189,9 +177,6 @@ private val OVERLAP = 34.dp
 
 /** What the turned corners need, beyond the box the cards are laid out in. */
 private val TURN_ROOM = 48.dp
-
-/** The caption under the hand, and the gap above it. */
-private val CAPTION_ROOM = 44.dp
 
 /** Width over height. A playing card, near enough. */
 private const val CARD_RATIO = 0.72f
@@ -227,8 +212,41 @@ private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, marked: Boolea
                     .background(ArcadeDanger)
                     .border(Arcade.Keyline, ArcadeInk, CircleShape),
             )
+        } else {
+            WordBars()
         }
     }
+}
+
+/**
+ * What is written on an innocent's card, with the word itself set aside.
+ *
+ * Two bars rather than one: a single bar is a dash, and two of unequal length
+ * is the shape writing makes. They are what makes the marked card read as the
+ * odd one out — three empty cards and a dot say nothing, because an empty card
+ * is not something the others have and it does not.
+ */
+@Composable
+private fun WordBars() {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        WordBar(0.54f)
+        WordBar(0.36f)
+    }
+}
+
+@Composable
+private fun WordBar(width: Float) {
+    Box(
+        Modifier
+            .fillMaxWidth(width)
+            .height(10.dp)
+            .clip(CircleShape)
+            .background(ArcadeInk),
+    )
 }
 
 /**

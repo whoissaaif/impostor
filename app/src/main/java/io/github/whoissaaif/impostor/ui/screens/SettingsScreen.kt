@@ -1,6 +1,7 @@
 package io.github.whoissaaif.impostor.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,7 +81,12 @@ fun SettingsScreen(vm: GameViewModel) {
                 color = ArcadeMuted,
             )
             Spacer(Modifier.height(Arcade.GapSmall))
-            Row(horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall)) {
+            // Four choices since the 15-minute lap arrived with the larger
+            // tables, which is one more than a narrow phone fits in a row.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall),
+                verticalArrangement = Arrangement.spacedBy(Arcade.GapSmall),
+            ) {
                 GameSettings.LAP_TIMER_CHOICES.forEach { choice ->
                     ArcadeSelectChip(
                         text = "${choice / 60} min",

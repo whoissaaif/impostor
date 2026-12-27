@@ -85,7 +85,22 @@ data class GameSettings(
 
     companion object {
         const val MIN_PLAYERS = 3
-        const val MAX_PLAYERS = 10
+
+        /**
+         * Twenty, not ten.
+         *
+         * The number itself is cheap; what it costs is elsewhere, and all of
+         * it is handled rather than left to be discovered at a table of 20:
+         * the parity meter now wraps instead of running off the screen, and
+         * there is a 15-minute lap, because the longest lap on offer used to
+         * leave a table of 20 thirty seconds a head to say one word in.
+         *
+         * [PLAYERS_PER_IMPOSTOR] is deliberately unchanged, so 20 players may
+         * take up to six impostors. That is the same ratio the game has always
+         * had, and it is the ratio — not the count — that the parity guarantee
+         * rests on.
+         */
+        const val MAX_PLAYERS = 20
 
         /** One impostor allowed per this many players. See [maxImpostors]. */
         const val PLAYERS_PER_IMPOSTOR = 3
@@ -100,7 +115,7 @@ data class GameSettings(
          * which reads as pressure on that player rather than pace for the
          * table, and it needed the app to know whose turn it was.
          */
-        val LAP_TIMER_CHOICES = listOf(180, 300, 600)
+        val LAP_TIMER_CHOICES = listOf(180, 300, 600, 900)
         const val DEFAULT_LAP_TIMER = 300
     }
 }

@@ -1,7 +1,7 @@
 # Impostor
 
 A pass-the-phone social deduction party game for Android, with a web build that
-runs the same game in a browser. One device, 3–10 players, clues spoken aloud.
+runs the same game in a browser. One device, 3–20 players, clues spoken aloud.
 
 Everyone is shown the same secret word — except the impostors, who see only a
 single associated hint and have to work out the rest without giving themselves
@@ -16,10 +16,10 @@ away. The table goes round saying one word each, argues, and votes.
 
 ## The rules
 
-- **Setup** — name the game and the table, and pick 1 to 3 impostors (one per
-  three players). Everything else is a house rule, set once in Settings: 1 to 3
-  clue laps, the lap length, hints, partner reveal, the discussion timer and the
-  categories.
+- **Setup** — name the game and the table, and pick the impostors: one per
+  three players, so up to six at a table of twenty. Everything else is a house
+  rule, set once in Settings: 1 to 3 clue laps, the lap length, hints, partner
+  reveal, the discussion timer and the categories.
 - **Deal** — roles shuffled with Fisher–Yates. Each impostor draws their own hint
   independently, so two impostors cannot identify each other by comparing them.
   Every card is handed over face down and shows itself only while a finger is
