@@ -72,8 +72,23 @@ export interface Session {
    */
   screen: 'menu' | 'setup' | 'continue' | 'settings';
   round: RoundState | null;
-  /** Which card is face up during the reveal: about the device, not the game. */
+  /** Which card is open during the reveal: about the device, not the game. */
   openCardId: number | null;
+  /**
+   * Whether the open card has been looked at at least once.
+   *
+   * A card is handed over face down, so somebody can otherwise confirm one
+   * without ever reading it — which marks the player seen and skips them for
+   * the round. "Got it" stays disabled until this is true.
+   */
+  cardLooked: boolean;
+  /**
+   * Whether the open card is being held up without a finger on it.
+   *
+   * The way in that is not a gesture: a press-and-hold is unreachable with a
+   * screen reader, a switch, or limited dexterity.
+   */
+  cardKept: boolean;
   lastAward: Record<number, number>;
   /** Whether the current voter has taken the device. Resets with each voter. */
   handedOver: boolean;
@@ -351,6 +366,8 @@ export function load(now: number = Date.now()): Session {
     screen: 'menu',
     round: null,
     openCardId: null,
+    cardLooked: false,
+    cardKept: false,
     lastAward: {},
     handedOver: false,
     leaving: false,

@@ -23,6 +23,23 @@ function click(act: string): void {
 }
 
 /**
+ * Holds the open reveal card, the way a thumb does.
+ *
+ * Plain events rather than PointerEvent: jsdom has no pointer events, and the
+ * page only ever reads `event.target`. Releasing goes to the window, not the
+ * card, because a finger that slides off before lifting releases elsewhere.
+ */
+function holdCard(): void {
+  const cover = app().querySelector('.hold-cover');
+  if (!cover) throw new Error(`No face-down card on screen. Page reads: ${page().slice(0, 300)}`);
+  cover.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+}
+
+function releaseCard(): void {
+  window.dispatchEvent(new Event('pointerup'));
+}
+
+/**
  * Types into a field the way a person does, which is the only way the editor
  * records anything: its inputs are patched on the input event rather than
  * re-rendered, so that the caret survives.
@@ -55,6 +72,10 @@ function playARound(): void {
   for (let step = 0; step < 400; step++) {
     if (has('open')) {
       click('open');
+      // The card is handed over face down and "Got it" is dead until it has
+      // been read, so a round cannot be played without holding each one.
+      holdCard();
+      releaseCard();
       click('seen');
     } else if (has('end-lap')) {
       click('end-lap');
@@ -315,6 +336,8 @@ describe('leaving a round', () => {
       if (has('open')) {
         click('open');
         expect(has('leave-ask')).toBe(true);
+        holdCard();
+        releaseCard();
         click('seen');
       } else if (has('end-lap')) click('end-lap');
       else if (has('open-vote')) click('open-vote');
@@ -370,14 +393,137 @@ describe('leaving a round', () => {
 
   it('never prints the secret word on the prompt', () => {
     dealAndStop();
-    const word = page().match(/Round 1/) ? null : null;
-    expect(word).toBeNull();
-    // Read the word off a reveal card, then check the prompt does not repeat it.
-    click('open');
-    const shown = page().match(/The word\s*([A-Za-z]+)/)?.[1];
-    click('seen');
+    // Read the word off a reveal card, then check the prompt does not repeat
+    // it. The first draft of the prompt said "returns coffee to the pool",
+    // which handed the word to the impostor off the one screen meant to be
+    // safe. Read from the DOM rather than by matching prose: the markup is a
+    // label and a <div class="big">, so a text regex finds nothing and the
+    // test passes while asserting about a word it never saw.
+    let shown: string | null = null;
+    for (let card = 0; card < 5 && shown === null; card++) {
+      click('open');
+      holdCard();
+      shown = app().querySelector('.hold-body .card.success .big')?.textContent?.trim() ?? null;
+      releaseCard();
+      click('seen');
+    }
+    expect(shown).not.toBeNull();
+    expect(shown).not.toBe('');
+
     click('leave-ask');
-    if (shown) expect(page()).not.toContain(shown);
+    expect(page()).not.toContain(shown);
+  });
+});
+
+describe('the face-down reveal card', () => {
+  /** Deals and opens the first card, which is where every test here starts. */
+  function openFirstCard(): void {
+    click('deal');
+    click('open');
+  }
+
+  const faceOf = () => app().querySelector<HTMLElement>('.reveal')?.dataset['face'];
+  const secret = () => app().querySelector<HTMLElement>('.hold-body')?.textContent ?? '';
+
+  it('hands the card over face down, with the secret shut in the hidden half', () => {
+    openFirstCard();
+    expect(faceOf()).toBe('down');
+
+    // jsdom applies no CSS, so "not drawn" cannot be read off the page text:
+    // `textContent` reports display:none content too. What can be asserted is
+    // that nothing of the secret is in the half that *is* drawn. The rule that
+    // hides the other half is in the stylesheet, and hiding it with display is
+    // what keeps it out of the accessibility tree as well as off the screen.
+    const cover = app().querySelector<HTMLElement>('.hold-cover')!;
+    expect(cover.textContent).toContain('HOLD HERE');
+    expect(cover.textContent).not.toContain('Your word');
+    expect(cover.textContent).not.toContain('You are the');
+    expect(secret()).toMatch(/Your word|You are the/);
+
+    // The reveal cards are coloured by role, so a cover that borrowed the
+    // card's own fill would name the impostor before a word was read.
+    expect(cover.className).not.toContain('success');
+    expect(cover.className).not.toContain('danger');
+  });
+
+  it('refuses to let a card be confirmed before it has been read', () => {
+    openFirstCard();
+    // The trap a face-down card opens: confirming without looking marks the
+    // player seen and silently skips them for the whole round.
+    expect(has('seen')).toBe(false);
+    holdCard();
+    expect(has('seen')).toBe(true);
+  });
+
+  it('shows the secret only while it is held', () => {
+    openFirstCard();
+    holdCard();
+    expect(faceOf()).toBe('up');
+    expect(secret()).toMatch(/Your word|You are the/);
+    releaseCard();
+    expect(faceOf()).toBe('down');
+    // Released, but read: the card does not have to be held again to confirm.
+    expect(has('seen')).toBe(true);
+  });
+
+  it('covers the card when the finger slides off, not only when it lifts', () => {
+    openFirstCard();
+    holdCard();
+    // A finger that leaves the card releases somewhere else entirely, which is
+    // why the release listener is on the window rather than the cover.
+    window.dispatchEvent(new Event('pointercancel'));
+    expect(faceOf()).toBe('down');
+  });
+
+  it('covers the card when the device is locked or the app is put away', () => {
+    openFirstCard();
+    holdCard();
+    window.dispatchEvent(new Event('blur'));
+    expect(faceOf()).toBe('down');
+  });
+
+  it('offers a way in that is not a gesture, and covers again on request', () => {
+    openFirstCard();
+    // A press-and-hold is invisible to a screen reader and unreachable with a
+    // switch or with limited dexterity, so the gesture cannot be the only way.
+    expect(has('hold-keep')).toBe(true);
+    click('hold-keep');
+    expect(faceOf()).toBe('up');
+    expect(has('seen')).toBe(true);
+
+    // A kept card is not a held one: letting go of nothing must not drop it.
+    releaseCard();
+    expect(faceOf()).toBe('up');
+
+    click('hold-keep');
+    expect(faceOf()).toBe('down');
+  });
+
+  it('drops a kept card when the app goes away, and says so on the page', () => {
+    openFirstCard();
+    click('hold-keep');
+    // jsdom reports the document as visible for ever, so the state the handler
+    // reads has to be stubbed. Without it this test passes on a handler that
+    // never runs.
+    const visible = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (visible) Object.defineProperty(document, 'visibilityState', visible);
+    expect(faceOf()).toBe('down');
+    // The full render matters here: the pill still reads "Cover it again"
+    // otherwise, and only the markup says which state the card is in.
+    expect(page()).toContain('Show it without holding');
+  });
+
+  it('starts the next card face down, however the last one was read', () => {
+    openFirstCard();
+    click('hold-keep');
+    expect(faceOf()).toBe('up');
+    click('seen');
+
+    click('open');
+    expect(faceOf()).toBe('down');
+    expect(has('seen')).toBe(false);
   });
 });
 
@@ -402,7 +548,9 @@ describe('the page', () => {
     let impostorCards = 0;
     while (has('open')) {
       click('open');
+      holdCard();
       if (page().includes('You are the')) impostorCards += 1;
+      releaseCard();
       click('seen');
     }
     expect(impostorCards).toBe(1);
@@ -412,6 +560,8 @@ describe('the page', () => {
     click('deal');
     while (has('open')) {
       click('open');
+      holdCard();
+      releaseCard();
       click('seen');
     }
     while (has('end-lap')) click('end-lap');

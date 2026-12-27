@@ -20,6 +20,9 @@ away. The table goes round saying one word each, argues, and votes.
   categories.
 - **Deal** — roles shuffled with Fisher–Yates. Each impostor draws their own hint
   independently, so two impostors cannot identify each other by comparing them.
+  Every card is handed over face down and shows itself only while a finger is
+  held on it, so a mis-tap gives nothing away and nothing is left face up when
+  the device moves on.
 - **Clue laps** — one spoken word each, for as many laps as the table set. A lap
   is timed as a whole — 3, 5 or 10 minutes — rather than per speaker: the phone
   goes round on its own and the app only names who begins. The lap ends when the

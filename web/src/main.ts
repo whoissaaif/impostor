@@ -150,7 +150,7 @@ function render(): void {
         html =
           session.openCardId === null
             ? cardGridScreen(session, round, phase)
-            : revealCardScreen(round, session.openCardId);
+            : revealCardScreen(session, round, session.openCardId);
         break;
       case 'clue':
         html = clueScreen(round, phase, seconds ?? 0);
@@ -555,10 +555,21 @@ function handle(action: string, arg: string | undefined): void {
     // --- the round ---------------------------------------------------
     case 'open':
       session.openCardId = index;
+      // Every card starts face down and unread. Resetting on the way in covers
+      // the way out too: a card is always opened before it can be shown.
+      session.cardLooked = false;
+      session.cardKept = false;
+      return render();
+    case 'hold-keep':
+      session.cardKept = !session.cardKept;
+      if (session.cardKept) session.cardLooked = true;
       return render();
     case 'seen': {
       const id = session.openCardId;
-      if (id === null) return;
+      // Not merely defensive: the button is disabled until the card has been
+      // looked at, and a confirm that slipped through would mark a player seen
+      // without their word.
+      if (id === null || !session.cardLooked) return;
       session.openCardId = null;
       return advance(markSeen(round, id));
     }
@@ -602,6 +613,73 @@ app.addEventListener('click', (event) => {
   if (el instanceof HTMLButtonElement && el.disabled) return;
   handle(el.dataset['act'] ?? '', el.dataset['arg']);
 });
+
+/**
+ * Holding the reveal card, without going through `render()`.
+ *
+ * The flip is done to the DOM in place for one reason: `render()` replaces
+ * `innerHTML` wholesale, so re-rendering on `pointerdown` would destroy the very
+ * element the finger is on. The browser then fires `pointerup` at a detached
+ * node, nothing hears it, and the card stays face up with nobody holding it —
+ * the exact failure the cover exists to prevent.
+ *
+ * `session.cardLooked` is still set, so the next render for any other reason
+ * draws the confirm button enabled; the button itself is enabled here directly,
+ * the same way the editor's save button is.
+ */
+function faceCard(up: boolean): void {
+  const panel = app!.querySelector<HTMLElement>('.reveal');
+  if (!panel) return;
+  panel.dataset['face'] = up ? 'up' : 'down';
+  if (!up) return;
+  session.cardLooked = true;
+  const confirm = app!.querySelector<HTMLButtonElement>('button[data-act="seen"]');
+  if (confirm) confirm.disabled = false;
+}
+
+app.addEventListener('pointerdown', (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (!target.closest('.hold-cover')) return;
+  faceCard(true);
+});
+
+/**
+ * Every way a finger can stop being on the card.
+ *
+ * `pointerup` and `pointercancel` are on the window rather than the card: a
+ * finger that slides off before lifting releases somewhere else entirely, and a
+ * listener on the card would never hear it. `blur` and `visibilitychange` cover
+ * the device being locked, the app being backgrounded and a call arriving — a
+ * card left face up by any of those is worse than no cover at all.
+ */
+for (const name of ['pointerup', 'pointercancel'] as const) {
+  // A card the table has asked to keep up is not a held card, so a stray tap
+  // elsewhere must not drop it.
+  window.addEventListener(name, () => {
+    if (!session.cardKept) faceCard(false);
+  });
+}
+window.addEventListener('blur', coverCard);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') coverCard();
+});
+
+/**
+ * Covers the card whatever was holding it up, finger or not.
+ *
+ * A kept card needs the full render, because the pill above it still reads
+ * "Cover it again" and only the markup says so. Nothing is being held at this
+ * point — the window has lost focus — so there is no gesture left to tear.
+ */
+function coverCard(): void {
+  if (session.cardKept) {
+    session.cardKept = false;
+    render();
+  } else {
+    faceCard(false);
+  }
+}
 
 // The switches are spans with role="switch", so they need their own keys.
 app.addEventListener('keydown', (event) => {

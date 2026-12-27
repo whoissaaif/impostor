@@ -351,6 +351,40 @@ input[type='text']:focus-visible {
   padding: 5px 0;
 }
 
+/* The reveal, handed over face down.
+   Both halves are in the markup and one is display:none — which keeps the
+   secret out of the accessibility tree as well as off the screen, and lets the
+   flip happen without a re-render tearing the element out from under a finger. */
+.reveal[data-face='down'] .hold-body,
+.reveal[data-face='up'] .hold-cover {
+  display: none;
+}
+
+.hold-cover {
+  /* A held finger on text otherwise summons the selection handles and the
+     long-press callout, which would put a copy menu over the secret.
+     touch-action stays at manipulation rather than none: a scroll that steals
+     the gesture raises pointercancel, and covering the card is the right
+     answer to that anyway. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+/* A marked strip at the foot of the cover. A thumb lands where it is told to,
+   and everything above it then stays clear of the hand holding the device. */
+.hold-strip {
+  margin-top: 8px;
+  background: var(--accent);
+  border: var(--keyline) solid var(--ink);
+  border-radius: 6px;
+  font-family: var(--display);
+  text-align: center;
+  padding: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

@@ -272,7 +272,7 @@ to settle on the spot and are already in; the rest are open.
 | 17 | Drop the saved-game caption under "Continue game" | `done` |
 | 18 | The back gesture leaves the app instead of going back | `done` |
 | 19 | Raise the player cap from 10 to 20 | `todo` |
-| 20 | Hold to reveal, so a mis-tap exposes nothing | `todo` |
+| 20 | Hold to reveal, so a mis-tap exposes nothing | `done` |
 | 21 | Haptics | `todo` |
 | 22 | Animations | `todo` |
 
@@ -452,50 +452,77 @@ stepper both read the cap, and both engine test suites loop
 Also needs updating: `README.md` and `CONTRIBUTING.md` both open with "3–10
 players", and the README's rules section says "1 to 3 impostors".
 
-## 20. Hold to reveal, so a mis-tap exposes nothing — `todo`
+## 20. Hold to reveal, so a mis-tap exposes nothing — `done`
 
-On "Pick a card" everyone taps their own name. Nothing stops somebody tapping
-the wrong one, and today the next screen shows the word — or the word IMPOSTOR
-— the instant it opens. One fumbled tap and the round is over, with no way back
-and nothing on screen to tell the table it happened.
+Done on both builds. The reveal screen is unchanged in shape: it still opens on
+one player's card and still ends in "Got it — pass it on". The card simply
+arrives face down, and shows itself only while a finger is on it.
 
-The fix is small and does not change the flow. Keep the reveal screen, but hand
-it over face down: the card shows its back, and the word appears only while a
-finger is held on it. Release and it flips back.
+The four questions the item said to settle first, and how they went:
 
-That gives a mis-tap somewhere to go. Open the wrong card, hold nothing, back
-out — see item 18, where backing out of an open card already leaves it unread.
-The two together make a wrong tap fully recoverable, which neither does alone.
+- **What counts as seen.** "Got it" is disabled until the card has been looked at
+  once. The item was right that this is the trap a face-down card opens: without
+  it a mis-tap can be confirmed by somebody who never saw a word, which marks
+  that player seen and skips them for the whole round with nothing on screen to
+  say so.
+- **It is not the only way in.** Both builds carry a real focusable control
+  beside the card — "Show it without holding", which becomes "Cover it again".
+  Not a semantics action bolted to the cover: a press-and-hold is invisible to
+  TalkBack and unreachable with a switch or with limited dexterity, and a
+  discoverable button is better for sighted players too, because a gesture
+  nobody knows about is not a feature. It is per card, and it drops the moment
+  the app loses focus.
+- **Release has more than one meaning.** Android takes the lift and the slide-off
+  from the same `tryAwaitRelease`, which reports a cancel and a release
+  identically — and neither is worth distinguishing here. The web puts
+  `pointerup` and `pointercancel` on the **window** rather than the card, because
+  a finger that slides off before lifting releases somewhere else entirely.
+- **Where the word sits.** The cover ends in a marked HOLD HERE strip at its
+  foot. The whole card accepts the press, so nobody has to aim; the strip is
+  there so a thumb lands low and everything above it stays clear of the hand.
 
-It is also better for the case it was not designed for: the word is on screen
-only while somebody is deliberately holding it down, so it cannot be left face
-up when the phone is handed on, and it cannot be read over a shoulder for
-longer than the owner allows.
+Three things were learnt doing it that are worth keeping written down, and are
+now in `CONTRIBUTING.md`:
 
-Both cards need it — the word and, for an impostor, the hint. A hint alone
-still gives the game away.
+- **A cover over the content hides it from eyes but not from a screen reader.**
+  Compose's semantics tree follows composition and the browser's follows the
+  render tree, so an opaque card on top would leave the word to be read aloud
+  off a screen that looks blank. Android composes the cover *or* the content;
+  the web keeps both in the markup and hides one with `display: none`, which is
+  the one way of hiding that leaves the accessibility tree as well.
+- **The gesture has to belong to something that survives the flip.** On Android
+  the `pointerInput` is on the outer box; putting it on the cover would end the
+  gesture the instant the cover swapped out, cancelling the press and strobing
+  the card under a stationary thumb. On the web the flip is written to the DOM
+  in place instead of going through `render()` — which replaces `innerHTML`
+  wholesale — so the release does not land on a detached node. This is the same
+  trap the 500 ms ticker fell into, one screen over.
+- **Window focus beats the lifecycle.** Android covers on `isWindowFocused`
+  rather than `ON_PAUSE`, because the notification shade takes focus without
+  pausing the activity: a lifecycle observer leaves the word legible under a
+  half-pulled shade.
 
-Worth deciding before it is built:
+One thing deliberately not done: there is **no minimum hold time**. A quick tap
+on the cover therefore flashes the card for as long as the tap lasts. A
+threshold would stop that, at the cost of making every deliberate hold feel
+slow, and the exposure is only ever to the person already holding the device —
+who has to have mis-tapped the grid *and* then tapped a card that says "Yours
+alone" on it. Worth revisiting if it is ever seen to happen at a table.
 
-- **What counts as seen.** "Got it — pass it on" marks the card read and may
-  open the first lap. With a face-down card somebody can confirm without ever
-  having looked, so the button should stay disabled until the card has been
-  held at least once. Otherwise a mis-tap becomes a silently skipped player.
-- **It must not be the only way in.** A press-and-hold is invisible to
-  TalkBack and hard for anyone with limited dexterity, and the project has
-  been careful about this elsewhere — every drawn glyph in the app already
-  carries its own `contentDescription` because `BasicTextField` taught us the
-  hard way. It needs a real accessibility action, not a gesture only.
-- **Release has more than one meaning.** The finger lifting, the finger
-  sliding off the card, the app going to the background, and a phone locking
-  all have to flip it back. A card that stays face up because the pointer was
-  cancelled is worse than no cover at all.
-- **Where the word sits.** A thumb held on the card covers part of it. The
-  word has to be clear of wherever a hand naturally rests.
-- **The web has its own traps.** `pointerdown` / `pointerup` with
-  `pointercancel` and a blur handler, plus suppressing the long-press callout
-  and text selection that mobile browsers raise over held text — otherwise the
-  gesture summons a copy menu over the secret.
+The whole body goes under the one cover rather than the word alone. The item
+asked for the word and the hint; it turns out the colour is the leak — the cards
+are green for a word and pink for an impostor, and the partner list exists only
+for impostors, so uncovering any part of one names the impostor before a word is
+read. The back of the card is the same paper whatever is under it.
+
+Nine jsdom tests cover it, which is where this project's UI coverage lives.
+Teaching the existing round-playing helper to hold each card also fixed the test
+that asserted nothing: it looked for the word with a prose regex that could
+never match the markup, so the home prompt's one privacy guarantee had no
+coverage. It now reads the word out of the DOM.
+
+Item 18 is what makes a mis-tap *fully* recoverable, as predicted: open the
+wrong card, hold nothing, back out, and it is still unread.
 
 ## 21. Haptics — `todo`
 

@@ -553,7 +553,20 @@ export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, 
     <div class="grid">${cards}</div>`;
 }
 
-export function revealCardScreen(r: RoundState, playerId: number): string {
+/**
+ * One player's card, handed over face down.
+ *
+ * The secret is in the DOM the whole time and hidden with `display: none`,
+ * which keeps it out of the accessibility tree as well as off the screen. It
+ * has to be present: flipping the card must not go through `render()`, because
+ * that replaces `innerHTML` wholesale and would tear the element out from under
+ * the finger holding it, cancelling the pointer mid-gesture.
+ *
+ * The whole body goes under the one cover rather than the word alone. The card
+ * is coloured by role and the partner list only exists for impostors, so
+ * showing any part of it early names the impostor without printing the word.
+ */
+export function revealCardScreen(s: Session, r: RoundState, playerId: number): string {
   const who = player(r, playerId);
   const word = wordFor(r, playerId);
   const hint = r.impostorHints.get(playerId);
@@ -585,13 +598,34 @@ export function revealCardScreen(r: RoundState, playerId: number): string {
             : ''
         }`;
 
+  const cover = `
+    <div class="card hold-cover">
+      <span class="label">Face down</span>
+      <div class="card-title">Yours alone</div>
+      <p>Hold a finger on this card to read it. Let go and it covers itself, so
+        it cannot be left face up when the device moves on.</p>
+      <div class="hold-strip">HOLD HERE</div>
+    </div>`;
+
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Keep this to yourself</p>
     <h2>${esc(who.name)}</h2>
-    ${body}
-    <button class="wide" ${act('seen')}>Got it &mdash; pass it on</button>
-    <p class="lede" style="font-size:.85rem">Check nobody is reading over your shoulder first.</p>`;
+    <div class="reveal" data-face="${s.cardKept ? 'up' : 'down'}">
+      ${cover}
+      <div class="hold-body">${body}</div>
+    </div>
+    <button class="paper" ${act('hold-keep')}>
+      ${s.cardKept ? 'Cover it again' : 'Show it without holding'}
+    </button>
+    <button class="wide" ${act('seen')} ${s.cardLooked ? '' : 'disabled'}>
+      Got it &mdash; pass it on
+    </button>
+    <p class="lede" style="font-size:.85rem">${
+      s.cardLooked
+        ? 'Check nobody is reading over your shoulder first.'
+        : 'Read the card before you pass it on.'
+    }</p>`;
 }
 
 // --------------------------------------------------------------- clue laps

@@ -136,6 +136,32 @@ These were chosen deliberately. Several are non-obvious and easy to "fix" wrongl
   The device is being passed around. The first draft of the home prompt named the
   word while explaining that abandoning the round would return it to the pool,
   which would have handed it to the impostor off the one prompt meant to be safe.
+- **A reveal card is face down until it is held.** The whole body goes under the
+  one cover, not the word alone: the cards are coloured by role and the partner
+  list exists only for impostors, so showing any part of one early names the
+  impostor without printing the word. Three details are load-bearing and easy to
+  undo by accident:
+  - *The cover replaces the content, it does not sit over it.* An opaque card on
+    top hides the word from eyes but not from a screen reader, which follows the
+    composition tree on Android and the render tree on the web. Composing one or
+    the other — and `display: none`, not `visibility` or opacity, on the web —
+    is what makes "covered" true for everything that reads the screen.
+  - *The gesture belongs to something that outlives the flip.* On Android the
+    `pointerInput` is on the outer box, not the cover; on the web the flip is
+    written to the DOM rather than going through `render()`, which replaces
+    `innerHTML` wholesale. Either mistake tears the element out from under the
+    finger holding it, so the release lands on a detached node and the card
+    either strobes or stays face up with nobody holding it.
+  - *Losing focus covers it.* Android watches `isWindowFocused` rather than the
+    lifecycle, because the notification shade takes focus without pausing the
+    activity; the web covers on `pointercancel`, `blur` and `visibilitychange`.
+- **"Got it — pass it on" is dead until the card has been read once.** With a
+  face-down card somebody can otherwise confirm without ever looking, which marks
+  that player seen and silently skips them for the round.
+- **The hold cannot be the only way in.** A press-and-hold is invisible to
+  TalkBack and unreachable with a switch or with limited dexterity, so both
+  builds carry a real focusable control beside it. It is opt-in per card and
+  drops the moment the app loses focus.
 
 ## Word and hint content
 
