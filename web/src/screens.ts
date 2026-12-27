@@ -863,16 +863,8 @@ export function eliminationScreen(
   byHand: ByHand = true,
 ): string {
   const out = seat(v, phase.playerId);
-  const slack = v.wrongVotesRemaining;
   const caught = allImpostorsCaughtIn(v);
   const parity = impostorsAtParityIn(v);
-  const note = caught
-    ? v.impostorCount === 1
-      ? 'That was the impostor. They get one guess at the word.'
-      : 'Every impostor is out. Together they get one guess at the word.'
-    : parity
-      ? 'The counts are level. The impostors can no longer be outvoted.'
-      : `${slack === 1 ? 'One' : slack} more wrong vote${slack === 1 ? '' : 's'} and the counts go level \u2014 the impostors take it.`;
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
@@ -885,7 +877,6 @@ export function eliminationScreen(
       <div class="card-title" style="font-size:1.4rem">
         ${phase.wasImpostor ? 'was an IMPOSTOR' : 'was INNOCENT'}</div>
     </div>
-    <p class="lede">${esc(note)}</p>
     ${
       byHand
         ? `<button class="wide ${parity ? 'danger' : ''}" ${act('resolve')}>

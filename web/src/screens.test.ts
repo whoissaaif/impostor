@@ -113,11 +113,20 @@ describe('the elimination screen', () => {
     expect(out).not.toContain('9 votes');
   });
 
-  it('counts down the parity meter and names the next step', () => {
+  /**
+   * The screen says who is out and what happens next, and nothing else.
+   *
+   * The counting box and the sentence under it were both asked for and both
+   * taken out: a row of pips tallying the living on each side, and a line
+   * reading the tally back. What is left of that reasoning is the button,
+   * which still has to name the right next step — so these three cases are
+   * still the three the screen has to tell apart, asserted on the one piece
+   * of the screen that survived them.
+   */
+  it('offers another lap while the innocents still have room to be wrong', () => {
     // Two impostors against three innocents: one more mistake levels it.
     const round = roundWith(phase, { impostorIds: [0, 1], deadIds: [2] });
     const out = text(eliminationScreen(tableView(round), publicOf(round, 'elimination')));
-    expect(out).toContain('One more wrong vote');
     expect(out).toContain('Next clue lap');
   });
 
@@ -126,31 +135,27 @@ describe('the elimination screen', () => {
       impostorIds: [0, 1],
       deadIds: [0, 1],
     });
-    const out = text(eliminationScreen(tableView(round), publicOf(round, 'elimination')));
-    expect(out).toContain('Every impostor is out');
-    expect(out).toContain('Hear their guess');
+    expect(
+      text(eliminationScreen(tableView(round), publicOf(round, 'elimination'))),
+    ).toContain('Hear their guess');
   });
 
   it('calls the result when the impostors reach parity', () => {
     const round = roundWith(phase, { impostorIds: [0, 1], deadIds: [2, 3] });
     const out = text(eliminationScreen(tableView(round), publicOf(round, 'elimination')));
-    expect(out).toContain('counts are level');
     expect(out).toContain('See the result');
   });
 
-  /**
-   * The "Still in" card was asked for and taken out, and the sentence under it
-   * was not. The card held a row of pips counting the living on each side and
-   * one line saying what that count meant; the pips are the part nobody wanted
-   * on a verdict screen, and the line is the only thing telling the table what
-   * is at stake on the next vote.
-   */
-  it('keeps the stake without the counting box it used to sit in', () => {
+  it('counts nobody on screen, which is the whole point of taking it off', () => {
     const round = roundWith(phase, { impostorIds: [0], deadIds: [3] });
     const html = eliminationScreen(tableView(round), publicOf(round, 'elimination'));
     expect(html).not.toContain('Still in');
     expect(html).not.toContain('class="pip');
-    expect(text(html)).toContain('wrong vote');
+    // The standings in prose were the other half of the same tally.
+    expect(html).not.toContain('wrong vote');
+    expect(html).not.toContain('counts are level');
+    // What a verdict screen is for: a name, a role, and the way on.
+    expect(text(html)).toContain('was INNOCENT');
   });
 });
 
