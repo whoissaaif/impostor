@@ -381,7 +381,12 @@ export function clueLog(v: PlayerView): string {
  */
 export function chatPanel(v: RoomView, open: boolean, shut = ''): string {
   const mine = v.you.name;
-  const lines = v.chat
+  // Newest first. The box is small, it sits above a keyboard that covers half
+  // the screen, and the line somebody is waiting to read is the last one said:
+  // at the top it is simply there, with no scroll to get right and nothing to
+  // fight when somebody has scrolled back to re-read a clue.
+  const lines = [...v.chat]
+    .reverse()
     .map((c) => {
       const badge =
         c.channel === 'ghost'

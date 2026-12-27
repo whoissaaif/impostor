@@ -814,3 +814,43 @@ describe('removing somebody from the room', () => {
     expect(sock().intents.some((i) => i.t === 'kick')).toBe(false);
   });
 });
+
+describe('the chat reads newest first', () => {
+  /** The chat lines in the order they appear down the screen. */
+  const shown = (): string[] =>
+    [...app().querySelectorAll('#chat .said-row .what')].map((el) => el.textContent?.trim() ?? '');
+
+  it('puts the latest line at the top and pushes the rest down', async () => {
+    await intoLobby();
+    sock().room({
+      chat: [
+        { id: 1, playerId: -1, name: 'Aisha', text: 'first', channel: 'table' },
+        { id: 2, playerId: -1, name: 'Ben', text: 'second', channel: 'table' },
+        { id: 3, playerId: -1, name: 'Carla', text: 'third', channel: 'table' },
+      ],
+    });
+    // The room still sends them oldest first — order is its business and the
+    // id is what makes it survive a reconnect. Only the drawing is reversed.
+    expect(shown()).toEqual(['third', 'second', 'first']);
+  });
+
+  it('does not reverse the room\u2019s own copy, which other screens read in order', async () => {
+    await intoLobby();
+    sock().room({
+      chat: [
+        { id: 1, playerId: -1, name: 'Aisha', text: 'first', channel: 'table' },
+        { id: 2, playerId: -1, name: 'Ben', text: 'second', channel: 'table' },
+      ],
+    });
+    // A reversing `.reverse()` on the view itself would quietly turn the clue
+    // log upside down too, which is the one list that has to stay in order.
+    sock().room({
+      chat: [
+        { id: 1, playerId: -1, name: 'Aisha', text: 'first', channel: 'table' },
+        { id: 2, playerId: -1, name: 'Ben', text: 'second', channel: 'table' },
+        { id: 3, playerId: -1, name: 'Carla', text: 'third', channel: 'table' },
+      ],
+    });
+    expect(shown()).toEqual(['third', 'second', 'first']);
+  });
+});

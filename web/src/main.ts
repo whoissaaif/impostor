@@ -496,11 +496,9 @@ function render(): void {
     }
   }
   app!.innerHTML = html;
-  // The newest line is the one somebody is waiting to read, and `innerHTML`
-  // leaves a fresh element scrolled to the top. Done here rather than in the
-  // screen, because scroll position is not something markup can express.
-  const chat = document.getElementById('chat');
-  if (chat) chat.scrollTop = chat.scrollHeight;
+  // No scrolling the chat to the bottom any more: the newest line is drawn at
+  // the top, which is where a fresh element already sits. One fewer thing to
+  // get right, and nothing yanks the panel while somebody is reading back.
   typing();
 }
 

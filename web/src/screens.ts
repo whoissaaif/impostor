@@ -13,7 +13,6 @@ import type {
   TableView,
 } from '@impostor/shared/protocol';
 import {
-  aliveSeats,
   allImpostorsCaughtIn,
   impostorsAtParityIn,
   seat,
@@ -127,14 +126,6 @@ function gitHubMark(label = 'Impostor on GitHub'): string {
 }
 
 /** The parity meter: one pip per living player, impostors in danger colour. */
-function pips(good: number, bad: number): string {
-  const green = '<span class="pip"></span>'.repeat(good);
-  const red = '<span class="pip bad"></span>'.repeat(bad);
-  return `<span class="pips" role="img" aria-label="${good} innocents against ${bad} impostors">${green}${
-    bad > 0 ? `<span class="vs">vs</span>${red}` : ''
-  }</span>`;
-}
-
 function stepper(label: string, caption: string, value: number, action: string, lo: number, hi: number): string {
   return `<div class="setting">
     <div class="grow"><div class="card-title">${esc(label)}</div>
@@ -787,10 +778,6 @@ export function discussionScreen(v: TableView, byHand: ByHand = true, act_ = 'op
             <span class="label">${seconds === 0 ? 'Time is up' : 'Time left'}</span>
             <div class="big">${formatClock(seconds)}</div></div>`
     }
-    <div class="card">
-      <div class="card-title">Still in</div>
-      <p>${esc(aliveSeats(v).map((p) => p.name).join(' \u00b7 '))}</p>
-    </div>
     ${
       byHand
         ? `<button class="wide" ${act(act_)}>Vote now</button>`
@@ -898,11 +885,7 @@ export function eliminationScreen(
       <div class="card-title" style="font-size:1.4rem">
         ${phase.wasImpostor ? 'was an IMPOSTOR' : 'was INNOCENT'}</div>
     </div>
-    <div class="card">
-      <div class="card-title">Still in</div>
-      ${pips(v.aliveInnocents, v.aliveImpostors)}
-      <p class="lede">${esc(note)}</p>
-    </div>
+    <p class="lede">${esc(note)}</p>
     ${
       byHand
         ? `<button class="wide ${parity ? 'danger' : ''}" ${act('resolve')}>

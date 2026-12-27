@@ -137,6 +137,21 @@ describe('the elimination screen', () => {
     expect(out).toContain('counts are level');
     expect(out).toContain('See the result');
   });
+
+  /**
+   * The "Still in" card was asked for and taken out, and the sentence under it
+   * was not. The card held a row of pips counting the living on each side and
+   * one line saying what that count meant; the pips are the part nobody wanted
+   * on a verdict screen, and the line is the only thing telling the table what
+   * is at stake on the next vote.
+   */
+  it('keeps the stake without the counting box it used to sit in', () => {
+    const round = roundWith(phase, { impostorIds: [0], deadIds: [3] });
+    const html = eliminationScreen(tableView(round), publicOf(round, 'elimination'));
+    expect(html).not.toContain('Still in');
+    expect(html).not.toContain('class="pip');
+    expect(text(html)).toContain('wrong vote');
+  });
 });
 
 describe('the deadlock screen', () => {
