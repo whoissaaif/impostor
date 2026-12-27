@@ -111,6 +111,9 @@ export function lobbyScreen(v: RoomView): string {
       <button class="chip accent code-chip" ${act('copy-code')}
         aria-label="Copy the room code">${esc(v.code)}</button>
     </div>
+    <button class="wide ghost" ${act('invite')}>Send an invite</button>
+    <p class="lede" style="font-size:.85rem">A link that drops them straight in,
+      so nobody has to read four letters down a phone.</p>
     ${
       last === null
         ? '<p class="lede">Share the code. Everybody taps ready, then the host deals.</p>'
@@ -252,10 +255,21 @@ export function rulesScreen(v: RoomView, packs: readonly string[]): string {
     <p class="lede">Everybody sees these change as you set them.</p>
     ${stepper('Impostors', 'impostors', r.impostorCount, 1, cap, `At most ${cap} with ${v.members.length} in the room`)}
     ${stepper('Clue laps', 'laps', r.clueLaps, MIN_LAPS, MAX_LAPS, 'How many times round before the vote')}
-    <p class="label">Lap timer</p>
-    <div class="row wrap">${laps}</div>
+    ${
+      r.typedClues
+        ? ''
+        : `<p class="label">Lap timer</p><div class="row wrap">${laps}</div>`
+    }
     ${toggle('Hints for impostors', 'hints', r.hintsForImpostors, 'A related word, so they have something to say')}
     ${toggle('Impostors know each other', 'partners', r.impostorsKnowEachOther, 'Only matters with more than one')}
+    ${toggle(
+      'Type the clues',
+      'typed',
+      r.typedClues,
+      r.typedClues
+        ? 'One at a time, thirty seconds each'
+        : 'Say them out loud; the app just keeps time',
+    )}
     <p class="label">Word packs &middot; ${r.categories.length}</p>
     <div class="row wrap">${cats}</div>
     ${v.problems.length === 0 ? '' : `<p class="hint">${esc(v.problems[0]!)}</p>`}

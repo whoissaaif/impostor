@@ -73,6 +73,7 @@ import {
 import { CODE_LENGTH } from '@impostor/shared/codes';
 import { connect } from './online/connection';
 import { Play } from './online/play';
+import { isCode, normaliseCode } from '@impostor/shared/codes';
 import {
   connectingScreen,
   goneScreen,
@@ -140,6 +141,41 @@ function startOnline(): void {
 }
 
 /**
+ * The link that drops somebody into a room.
+ *
+ * The code is in the query rather than the hash, because a hash is not sent
+ * anywhere and this link is read by the page itself either way — but a query
+ * survives being pasted into apps that rewrite links, and a hash does not
+ * always. Nothing identifying is in it: a room code names a room, and the
+ * room decides who gets in.
+ */
+const inviteLink = (code: string): string =>
+  `${location.origin}${location.pathname}?room=${encodeURIComponent(code)}`;
+
+/**
+ * Hands the link to whatever the device uses for sharing.
+ *
+ * `navigator.share` opens the real share sheet on a phone, which is where
+ * this is used; everywhere else it is absent and the link goes to the
+ * clipboard instead. A cancelled share sheet rejects, and that is a person
+ * changing their mind rather than a failure.
+ */
+async function invite(code: string): Promise<void> {
+  if (code === '') return;
+  const url = inviteLink(code);
+  const text = `Join my game of Impostor — room ${code}`;
+  try {
+    if (navigator.share !== undefined) {
+      await navigator.share({ title: 'Impostor', text, url });
+      return;
+    }
+  } catch {
+    return; // they closed the sheet
+  }
+  await navigator.clipboard?.writeText(url);
+}
+
+/**
  * Reads a field and empties it.
  *
  * Emptied here rather than on the next render, because the next render is a
@@ -166,6 +202,26 @@ function takeTyped(id: string): string {
  * the menu rather than somebody else's lobby.
  */
 function resumeRoom(): void {
+  // An invite beats a resume: somebody following a link to room ZZZZ means
+  // to be in ZZZZ, not back in whatever room this device was in last week.
+  const invited = new URLSearchParams(location.search).get('room');
+  // Normalised before it is checked, not after: a link is pasted through
+  // chat apps and typed out loud, and comes back lowercased or spaced as
+  // often as not. Checking the raw text turned a working invite into the
+  // menu, which looks exactly like a broken link.
+  const code = invited === null ? '' : normaliseCode(invited);
+  if (isCode(code)) {
+    const game = new Play(onlinePort());
+    game.type('code', code);
+    game.type('name', localStorage.getItem('impostor.name') ?? '');
+    online = game;
+    // Not joined outright: the name may be blank, and a stranger's link
+    // should land on the door rather than walk somebody in under a name
+    // they have not seen. The code is filled in, which is the tedious part.
+    history.replaceState(null, '', location.pathname);
+    render();
+    return;
+  }
   if (localStorage.getItem('impostor.room.last') === null) return;
   const game = new Play(onlinePort());
   if (!game.resume()) return;
@@ -276,13 +332,18 @@ function onlineHtml(game: Play): string {
       // Not a passed phone: this one is yours for the whole round.
       return revealCardScreen(draft, v, false);
     case 'clue':
-      // Not `clueScreen`: that one times a table talking out loud. A typed lap
-      // is a queue of turns and needs to say whose.
-      return typedClueScreen(v, v.phase) + chat;
+      // Two different laps. A typed one is a queue and has to say whose turn
+      // it is; a spoken one is the table talking, and the app is only keeping
+      // time — which is what the local screen has always drawn.
+      return room.rules.typedClues
+        ? typedClueScreen(v, v.phase) + chat
+        : clueScreen(v, v.phase, room.you.isHost, 'hurry') + chat;
     case 'discussion':
       // The clue log stays up: the discussion is about what was said, and
       // nobody should be scrolling back through memory for it.
-      return discussionScreen(v, false) + clueLog(v) + chat;
+      // The host may call the vote early in either mode; the clock still
+      // ends it, so a host who wanders off slows the room and cannot stop it.
+      return discussionScreen(v, room.you.isHost, 'hurry') + clueLog(v) + chat;
     case 'vote':
       // The voter is always this player, unlike a passed device where the
       // screen has to name whoever is holding it. Once they have cast, `null`
@@ -657,6 +718,12 @@ function handleOnline(game: Play, action: string, arg: string | undefined): bool
     case 'partners':
       game.send({ t: 'rules', patch: { impostorsKnowEachOther: arg === 'on' } });
       return true;
+    case 'typed':
+      game.send({ t: 'rules', patch: { typedClues: arg === 'on' } });
+      return true;
+    case 'hurry':
+      game.send({ t: 'next' });
+      return true;
     case 'pack': {
       const now = game.state.room?.rules.categories ?? [];
       const next = now.includes(arg ?? '')
@@ -669,6 +736,9 @@ function handleOnline(game: Play, action: string, arg: string | undefined): bool
     }
     case 'copy-code':
       void navigator.clipboard?.writeText(game.state.room?.code ?? '');
+      return true;
+    case 'invite':
+      void invite(game.state.room?.code ?? '');
       return true;
     case 'leave-ask':
       game.askToLeave();

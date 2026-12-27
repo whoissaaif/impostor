@@ -621,3 +621,47 @@ is only good for looking at the web build. Drive it with the jsdom tests in
 `web/src/app.test.ts` instead, which click through a whole round, and
 `web/src/screens.test.ts`, which covers the verdict screens a clicked round does
 not reach.
+
+### The room's own rules
+
+Four things about `worker/` that are easy to undo by accident.
+
+**A line of chat is addressed by the room, never by the sender.** `say` carries
+text and nothing else; `channelFor` decides from the round whether that is the
+table, the ghosts or the impostors, and `chatFor` filters before the frame is
+sent. A client that could name its own channel would let a dead player post to
+the living, which is the one thing elimination takes away. Three mutation tests
+cover this; if you touch either function, check they still fail when you break
+it on purpose.
+
+**Adding a rule means two files.** `PublicRules` in `shared/src/protocol.ts`
+*and* `readRules` in `worker/src/room.ts`, which copies only the keys it knows
+— deliberately, so an unknown key from a client is dropped. Forget the second
+and the setting looks present and will not change. There is a test comparing
+the reader's keys against `defaultRules()`, so this now fails loudly.
+
+**A field added to `RoomRecord` has to be added to `restore()`.** Rooms are kept
+for thirty days and every deploy lands under them, so a record read back may
+predate the field. `undefined` slips past a `!== null` guard and throws on the
+next property access.
+
+**Bump `PROTOCOL_VERSION` when a frame's shape changes.** The page and the room
+deploy separately — Pages and Workers — so after every release there is a
+window where an open tab is older than the room it is talking to. The client
+refuses a mismatch and asks for a reload; without the bump it crashes on a
+field the room has never heard of.
+
+### Two kinds of test, and what each cannot see
+
+`npm test` stubs `RoomPort`, which is what makes it fast and what makes it
+blind: it never runs `index.ts`, so it cannot see the Durable Object wiring,
+hibernation, or a socket actually closing.
+
+`npm run verify --workspace worker` drives a real room over real sockets
+against `wrangler dev`. It has found every bug that reached a playtest.
+
+`npm run soak --workspace worker` plays whole rounds in one room, dropping
+phones mid-lap and reconnecting them. It asks a different question from the
+other two: not whether a rule is right, but whether a room that has been
+*used* still works. `ROUNDS` and `PLAYERS` are environment variables; turn
+them up before a release.

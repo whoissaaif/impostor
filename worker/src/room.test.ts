@@ -2,12 +2,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { FINAL_GUESS_SECONDS, REVEAL_SECONDS, VERDICT_SECONDS } from './clock';
 import type { Message, RoomView } from '@impostor/shared/protocol';
 import {
+  BURST,
+  GRACE_MS,
+  JOIN_BURST,
   MAX_PLAYERS,
   Room,
   blankRoom,
   cleanName,
+  defaultRules,
   parseIntent,
   problemsOf,
+  readRules,
   restore,
   settingsOf,
   type RoomPort,
@@ -27,6 +32,10 @@ import {
 // ------------------------------------------------------------- the harness
 
 class FakeSock implements Sock {
+  /** This stub lasts, so it is its own key. See `Sock.key`. */
+  get key(): object {
+    return this;
+  }
   token: string | null = null;
   readonly sent: Message[] = [];
   closed: { code: number; reason: string } | null = null;
@@ -84,6 +93,7 @@ class Harness {
       destroy: () => void (this.destroyed = true),
       now: () => this.clock,
       newToken: () => `tok-${++this.tokens}`,
+      buckets: new Map(),
       random: () => {
         this.seed = (this.seed * 1103515245 + 12345) % 2147483648;
         return this.seed / 2147483648;
@@ -99,8 +109,28 @@ class Harness {
     return sock;
   }
 
-  send(sock: Sock, intent: unknown): void {
-    this.room.receive(sock, JSON.stringify(intent));
+  /**
+   * Delivers one frame, through a wrapper built for that frame alone.
+   *
+   * Production does this: `index.ts` wraps the live WebSocket in a fresh
+   * `HibernatedSock` for every message, because the object is evicted between
+   * them. Handing the room the same stub each time let a rate limiter keyed
+   * on the socket object pass every test here while doing nothing at all on
+   * a real server. The stub now lies the way production does.
+   */
+  send(sock: FakeSock, intent: unknown): void {
+    const perFrame: Sock = {
+      key: sock.key,
+      get token() {
+        return sock.token;
+      },
+      set token(value: string | null) {
+        sock.token = value;
+      },
+      send: (data) => sock.send(data),
+      close: (code, reason) => sock.close(code, reason),
+    };
+    this.room.receive(perFrame, JSON.stringify(intent));
   }
 
   /** Joins, and says yes — which is what a round needs of everybody. */
@@ -523,6 +553,7 @@ describe('the projection', () => {
         now: () => 0,
         newToken: () => 'x',
         random: () => 0.5,
+        buckets: new Map(),
       },
       record,
     );
@@ -1351,5 +1382,210 @@ describe('when the table may talk', () => {
     expect(phaseNow()).toBe('discussion');
     h.send(socks[1]!, { t: 'say', text: 'I reckon it is Ben' });
     expect(socks[0]!.view().chat).toHaveLength(1);
+  });
+});
+
+describe('letting go of somebody who is not coming back', () => {
+  it('holds the seat through a dropout well inside the window', () => {
+    const a = h.ready('Aisha');
+    const b = h.ready('Ben');
+    h.drop(b);
+    h.clock += GRACE_MS - 1000;
+    h.send(a, { t: 'pong' });
+    // A locked phone, a tunnel, a call. Still theirs.
+    expect(h.record.members).toHaveLength(2);
+    expect(a.view().problems.join(' ')).toContain('Ben');
+  });
+
+  it('removes them once the window has passed, so the room is not stuck', () => {
+    const a = h.ready('Aisha');
+    const b = h.ready('Ben');
+    const c = h.ready('Carla');
+    h.drop(b);
+    h.clock += GRACE_MS + 1000;
+    h.send(a, { t: 'pong' });
+    // A roster is only useful if it says who is actually there.
+    expect(h.record.members.map((m) => m.name)).toEqual(['Aisha', 'Carla']);
+    expect(a.view().problems.join(' ')).not.toContain('Ben');
+    expect(c.view().members).toHaveLength(2);
+  });
+
+  it('gives the room away rather than leaving it hostless', () => {
+    const a = h.ready('Aisha');
+    const b = h.ready('Ben');
+    h.drop(a);
+    h.clock += GRACE_MS + 1000;
+    h.send(b, { t: 'pong' });
+    // The host leaving by timeout is the same hole that once stranded a whole
+    // room, reached by a different road.
+    expect(h.record.hostToken).toBe(b.token);
+    expect(b.view().you.isHost).toBe(true);
+  });
+
+  it('keeps a seat for the whole round, however long somebody is gone', () => {
+    const socks = clueing();
+    h.drop(socks[1]!);
+    h.clock += GRACE_MS * 3;
+    h.send(socks[0]!, { t: 'pong' });
+    // Seats are frozen at the deal: closing one up under a running round
+    // would hand somebody else's card to whoever shuffled up into the seat.
+    expect(h.record.members).toHaveLength(4);
+    expect(h.record.seats).toHaveLength(4);
+  });
+
+  it('forgets the clock when they come back', () => {
+    const a = h.ready('Aisha');
+    h.ready('Ben');
+    // Captured first: `disconnect` clears the socket's token, which is the
+    // one thing a reconnect needs.
+    const token = a.token;
+    h.drop(a);
+    expect(h.record.members[0]?.awaySince).not.toBeNull();
+    const again = h.open();
+    h.send(again, { t: 'join', code: 'ABCD', name: 'Aisha', token });
+    expect(h.record.members[0]?.awaySince).toBeNull();
+    h.clock += GRACE_MS * 2;
+    h.send(again, { t: 'pong' });
+    expect(h.record.members).toHaveLength(2);
+  });
+});
+
+describe('a client that will not stop talking', () => {
+  it('refuses the flood rather than writing every line of it', () => {
+    const socks = ['Aisha', 'Ben'].map((n) => h.ready(n));
+    for (let i = 0; i < BURST + 10; i += 1) h.send(socks[0]!, { t: 'say', text: `x${i}` });
+    // Every line is a storage write and a frame to everybody, so an unchecked
+    // sender is a denial of service against the room and the free tier.
+    expect(socks[0]!.errors()).toContain('TOO_FAST');
+    expect(h.record.chat.length).toBeLessThanOrEqual(BURST);
+  });
+
+  it('lets them carry on once they have slowed down', () => {
+    const socks = ['Aisha', 'Ben'].map((n) => h.ready(n));
+    for (let i = 0; i < BURST + 5; i += 1) h.send(socks[0]!, { t: 'say', text: `x${i}` });
+    const stopped = h.record.chat.length;
+    h.clock += 5_000;
+    h.send(socks[0]!, { t: 'say', text: 'again' });
+    expect(h.record.chat.length).toBe(stopped + 1);
+  });
+
+  it('never throttles the keepalive, which would close the socket it keeps', () => {
+    const a = h.ready('Aisha');
+    for (let i = 0; i < 500; i += 1) h.send(a, { t: 'pong' });
+    expect(a.errors()).not.toContain('TOO_FAST');
+  });
+});
+
+describe('Companion mode, where the clues are spoken', () => {
+  const spoken = (): FakeSock[] => {
+    const socks = ['Aisha', 'Ben', 'Carla'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'rules', patch: { typedClues: false } });
+    h.send(socks[0]!, { t: 'deal' });
+    for (const s of socks) h.send(s, { t: 'seen' });
+    return socks;
+  };
+
+  it('names nobody, because the app cannot hear the table', () => {
+    const socks = spoken();
+    expect(socks[0]!.view().round?.phase.kind).toBe('clue');
+    expect(socks[0]!.view().round?.speaking).toBeNull();
+  });
+
+  it('times the whole lap rather than each turn', () => {
+    const socks = spoken();
+    // The lap timer is what this setting is for; a spoken lap has no queue.
+    expect(h.record.deadline?.phase).toBe('clue');
+    expect(socks[0]!.view().round?.secondsLeft).toBe(h.record.rules.lapTimerSeconds);
+  });
+
+  it('refuses a typed clue, rather than half-accepting one', () => {
+    const socks = spoken();
+    h.send(socks[0]!, { t: 'clue', text: 'Trunk' });
+    expect(socks[0]!.errors()).toContain('WRONG_PHASE');
+    expect(h.record.clues).toEqual([]);
+  });
+
+  it('ends the lap on one alarm, the way it used to', () => {
+    spoken();
+    expect(h.record.round?.phase).toMatchObject({ lap: 1 });
+    ring();
+    expect(h.record.round?.phase).toMatchObject({ kind: 'clue', lap: 2 });
+  });
+
+  it('lets the host say the table has finished talking', () => {
+    const socks = spoken();
+    h.send(socks[0]!, { t: 'next' });
+    expect(h.record.round?.phase).toMatchObject({ kind: 'clue', lap: 2 });
+  });
+
+  it('lets nobody else say it', () => {
+    const socks = spoken();
+    h.send(socks[1]!, { t: 'next' });
+    expect(socks[1]!.errors()).toContain('NOT_HOST');
+    expect(h.record.round?.phase).toMatchObject({ lap: 1 });
+  });
+});
+
+describe('calling the vote early', () => {
+  it('lets the host, in either mode', () => {
+    const socks = clueing();
+    while (h.record.round?.phase.kind === 'clue') ringLap();
+    expect(phaseNow()).toBe('discussion');
+    h.send(socks[0]!, { t: 'next' });
+    expect(phaseNow()).toBe('vote');
+  });
+
+  it('refuses it on a verdict screen, which waits on nobody', () => {
+    const socks = clueing();
+    h.send(socks[0]!, { t: 'next' });
+    // A typed lap ends when the queue does; a verdict ends when its clock
+    // does. Neither has a person in the way, by design.
+    expect(socks[0]!.errors()).toContain('WRONG_PHASE');
+  });
+
+  it('leaves the clock running underneath, so a vanished host cannot stall it', () => {
+    const socks = clueing();
+    while (h.record.round?.phase.kind === 'clue') ringLap();
+    h.drop(socks[0]!);
+    ring();
+    // The host hurrying the room is a convenience. The clock is the guarantee.
+    expect(phaseNow()).toBe('vote');
+  });
+});
+
+describe('the rules reader', () => {
+  it('knows every rule there is', () => {
+    // `readRules` copies only the fields it has been told about, which is the
+    // right way round — an unknown key from a client is dropped rather than
+    // written. The cost is that adding a rule and forgetting this function
+    // leaves a setting that silently will not change, which is how the
+    // spoken-clue toggle first shipped. This fails the moment that happens
+    // again, rather than a playtest doing it.
+    const every = defaultRules() as unknown as Record<string, unknown>;
+    const read = readRules(every) as unknown as Record<string, unknown>;
+    expect(Object.keys(read).sort()).toEqual(Object.keys(every).sort());
+  });
+
+  it('still drops a key it has never heard of', () => {
+    const read = readRules({ impostorCount: 2, mischief: true }) as Record<string, unknown>;
+    expect(read).toEqual({ impostorCount: 2 });
+  });
+});
+
+describe('a whole room arriving at once', () => {
+  it('lets twenty people join in the same instant', () => {
+    // An unjoined socket has no identity to count against, so they all share
+    // one bucket — which made a full room's worth of simultaneous joins look
+    // like a flood. A group all tapping at once is an ordinary Friday.
+    const socks = [];
+    for (let i = 0; i < MAX_PLAYERS; i += 1) socks.push(h.join(`P${i}`));
+    expect(h.record.members).toHaveLength(MAX_PLAYERS);
+    expect(socks.flatMap((s) => s.errors())).not.toContain('TOO_FAST');
+  });
+
+  it('still stops a real join flood', () => {
+    for (let i = 0; i < JOIN_BURST + 20; i += 1) h.join(`P${i}`);
+    const last = h.socks.at(-1)!;
+    expect(last.errors()).toContain('TOO_FAST');
   });
 });

@@ -74,6 +74,7 @@ const aRoom = (over: Partial<RoomView> = {}): RoomView => ({
     hintsForImpostors: true,
     impostorsKnowEachOther: false,
     lapTimerSeconds: 300,
+    typedClues: true,
     discussionTimerSeconds: null,
     categories: ['animals'],
   },

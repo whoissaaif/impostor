@@ -733,6 +733,7 @@ export function clueScreen(
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'clue' }>,
   byHand: ByHand = true,
+  act_ = 'end-lap',
 ): string {
   const seconds = v.secondsLeft ?? 0;
   const rows = speakingOrderOf(v)
@@ -762,7 +763,7 @@ export function clueScreen(
     </div>
     ${
       byHand
-        ? `<button class="wide" ${act('end-lap')}>Everyone has spoken</button>`
+        ? `<button class="wide" ${act(act_)}>Everyone has spoken</button>`
         : '<p class="hint">The lap ends when the clock runs out.</p>'
     }
     <p class="lede" style="font-size:.85rem">Ends the lap early. It ends on its own
@@ -772,7 +773,7 @@ export function clueScreen(
 }
 
 /** Free argument, with the optional countdown. */
-export function discussionScreen(v: TableView, byHand: ByHand = true): string {
+export function discussionScreen(v: TableView, byHand: ByHand = true, act_ = 'open-vote'): string {
   const seconds = v.secondsLeft;
   return `
     ${homeButton('Leave this round', 'leave-ask')}
@@ -792,7 +793,7 @@ export function discussionScreen(v: TableView, byHand: ByHand = true): string {
     </div>
     ${
       byHand
-        ? `<button class="wide" ${act('open-vote')}>Vote now</button>`
+        ? `<button class="wide" ${act(act_)}>Vote now</button>`
         : '<p class="hint">The vote opens when the clock runs out.</p>'
     }`;
 }

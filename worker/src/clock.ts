@@ -44,9 +44,10 @@ export const REVEAL_SECONDS = 90;
  * timer would mean a phase with no exit. The rule stays optional — this is what
  * "off" means online, rather than a different setting.
  *
- * Milestone 4 adds a way for the table to call the vote early, which is the
- * real replacement for that button. Until then this is the only way out of a
- * discussion.
+ * The host can now call the vote early, which is the real replacement for
+ * that button. This stays underneath it: hurrying the room is a convenience,
+ * and the clock is what guarantees the phase ends whether or not anybody
+ * presses anything.
  */
 export const DEFAULT_DISCUSSION_SECONDS = 120;
 
@@ -97,8 +98,9 @@ export function secondsFor(round: RoundState, rules: PublicRules): number | null
     case 'reveal':
       return REVEAL_SECONDS;
     case 'clue':
-      // Per speaker, not per lap: see CLUE_TURN_SECONDS.
-      return CLUE_TURN_SECONDS;
+      // Per speaker when they are typed, per lap when they are spoken: a
+      // Companion-mode lap is four people talking and has no queue to clock.
+      return rules.typedClues ? CLUE_TURN_SECONDS : rules.lapTimerSeconds;
     case 'discussion':
       return rules.discussionTimerSeconds ?? DEFAULT_DISCUSSION_SECONDS;
     case 'tieVoided':

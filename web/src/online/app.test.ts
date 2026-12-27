@@ -135,6 +135,7 @@ const aRoom = (over: Partial<RoomView> = {}): RoomView => ({
     hintsForImpostors: true,
     impostorsKnowEachOther: false,
     lapTimerSeconds: 300,
+    typedClues: true,
     discussionTimerSeconds: null,
     categories: ['animals'],
   },
@@ -338,11 +339,41 @@ describe('playing a round online', () => {
     await intoLobby();
     sock().room({
       roundNumber: 1,
+      round: aRound({
+        phase: {
+          kind: 'elimination',
+          playerId: 1,
+          wasImpostor: false,
+          tally: [{ playerId: 1, votes: 2 }],
+        },
+      } as never),
+    });
+    // A verdict screen moves on by itself, so there is no button on it for
+    // somebody to be the one to press — and nobody to strand by not pressing.
+    expect(has('resolve')).toBe(false);
+  });
+
+  it('lets the host call the vote early, and the clock still ends it', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
       round: aRound({ phase: { kind: 'discussion' }, secondsLeft: 60 }),
     });
-    // Nothing waits on a person online, so there is no button for somebody to
-    // be the one to press.
-    expect(has('open-vote')).toBe(false);
+    // Not a verdict screen: a discussion ends when the table has had enough,
+    // and only a person knows when that is. Safe because the clock is still
+    // running underneath — the host can hurry the room and cannot stop it.
+    click('hurry');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'next' });
+  });
+
+  it('gives nobody else that button', async () => {
+    await intoLobby();
+    sock().room({
+      you: { id: 1, name: 'Ben', isHost: false, ready: true },
+      roundNumber: 1,
+      round: aRound({ phase: { kind: 'discussion' }, secondsLeft: 60 }),
+    });
+    expect(has('hurry')).toBe(false);
     expect(page()).toContain('clock runs out');
   });
 
@@ -553,5 +584,141 @@ describe('the chat', () => {
     expect(page()).toContain('Hello');
     expect(page()).toContain('Psst');
     expect(page()).toContain('ghost');
+  });
+});
+
+describe('Companion mode on screen', () => {
+  const spokenLap = (isHost = true) => {
+    sock().room({
+      you: { id: 0, name: 'Aisha', isHost, ready: true },
+      rules: { ...aRoom().rules, typedClues: false },
+      roundNumber: 1,
+      round: aRound({
+        phase: { kind: 'clue', lap: 1, starterId: 0, tieBreak: false },
+        secondsLeft: 300,
+        speaking: null,
+      } as never),
+    });
+  };
+
+  it('draws the table’s lap, not a queue', async () => {
+    await intoLobby();
+    spokenLap();
+    // Nobody is typing, so nobody is named: the app cannot hear the table.
+    expect(page()).not.toContain('is typing');
+    expect(has('clue')).toBe(false);
+    expect(page()).toContain('Go in this order');
+  });
+
+  it('gives the host the way on, since only a person knows they are done', async () => {
+    await intoLobby();
+    spokenLap();
+    click('hurry');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'next' });
+  });
+
+  it('gives nobody else one', async () => {
+    await intoLobby();
+    spokenLap(false);
+    expect(has('hurry')).toBe(false);
+    expect(page()).toContain('clock runs out');
+  });
+
+  it('offers the toggle in the rules, and hides the lap timer behind it', async () => {
+    await intoLobby();
+    click('rules');
+    expect(page()).toContain('Type the clues');
+    // The lap timer times a lap of people talking. With typed clues there is
+    // no such lap, so showing the setting would be offering a lever that is
+    // not connected to anything.
+    expect(page()).not.toContain('Lap timer');
+    click('typed');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'rules', patch: { typedClues: false } });
+  });
+});
+
+describe('the invite link', () => {
+  it('shares a link that carries the code', async () => {
+    const shared: unknown[] = [];
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      share: async (data: unknown) => void shared.push(data),
+      clipboard: { writeText: async () => {} },
+    });
+    await intoLobby();
+    click('invite');
+    await vi.waitFor(() => expect(shared).toHaveLength(1));
+    expect(shared[0]).toMatchObject({ url: expect.stringContaining('room=WXYZ') });
+  });
+
+  it('falls back to the clipboard where there is no share sheet', async () => {
+    const copied: string[] = [];
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      share: undefined,
+      clipboard: { writeText: async (t: string) => void copied.push(t) },
+    });
+    await intoLobby();
+    click('invite');
+    await vi.waitFor(() => expect(copied).toHaveLength(1));
+    expect(copied[0]).toContain('room=WXYZ');
+  });
+});
+
+describe('following an invite', () => {
+  /** A text box addressed the way the join screen addresses them. */
+  const box = (act: string): HTMLInputElement => {
+    const el = all(act)[0];
+    if (!(el instanceof HTMLInputElement)) {
+      throw new Error(`No "${act}" box. Page reads: ${page().slice(0, 160)}`);
+    }
+    return el;
+  };
+
+  /** Boots the page fresh with a query string, as a tapped link would. */
+  const bootAt = async (search: string): Promise<void> => {
+    document.body.innerHTML = '<main id="app"></main>';
+    FakeSocket.opened = [];
+    history.replaceState(null, '', `/${search}`);
+    vi.resetModules();
+    await import('../main');
+  };
+
+  it('lands at the door with the code already in', async () => {
+    await bootAt('?room=WXYZ');
+    expect(page()).toContain('Start a new room or join one');
+    // The join inputs carry `data-act`, not `id`: they are read by the same
+    // delegated handler as every button on the page.
+    expect(box('room-code').value).toBe('WXYZ');
+    // Deliberately not walked in: the name may be blank, and a stranger's
+    // link should not seat somebody under a name they have not seen.
+    expect(FakeSocket.opened).toHaveLength(0);
+  });
+
+  it('remembers the name, so following a link is one tap', async () => {
+    localStorage.setItem('impostor.name', 'Aisha');
+    await bootAt('?room=wxyz');
+    expect(box('who').value).toBe('Aisha');
+    expect(box('room-code').value).toBe('WXYZ');
+  });
+
+  it('beats a remembered room, because a link means that room', async () => {
+    localStorage.setItem('impostor.room.last', 'ABCD');
+    localStorage.setItem('impostor.name', 'Aisha');
+    await bootAt('?room=WXYZ');
+    expect(box('room-code').value).toBe('WXYZ');
+    expect(FakeSocket.opened).toHaveLength(0);
+  });
+
+  it('ignores a code that is not one', async () => {
+    await bootAt('?room=../evil');
+    // The menu, not the door: a code that is not a code names no room.
+    expect(page()).not.toContain('Start a new room or join one');
+    expect(all('room-code')).toHaveLength(0);
+  });
+
+  it('takes the code out of the address bar once it is read', async () => {
+    await bootAt('?room=WXYZ');
+    expect(location.search).toBe('');
   });
 });

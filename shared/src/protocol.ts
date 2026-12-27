@@ -284,6 +284,15 @@ export interface PublicRules {
   readonly hintsForImpostors: boolean;
   readonly impostorsKnowEachOther: boolean;
   readonly lapTimerSeconds: number;
+  /**
+   * Whether clues are typed in turn, or spoken aloud over a call.
+   *
+   * Companion mode, when false: the app deals, times and tallies, and the
+   * clues happen in the room or on Discord where they always did. The lap is
+   * then one timer again rather than a queue of turns, and the lap timer
+   * above is what times it — which is the setting's only purpose.
+   */
+  readonly typedClues: boolean;
   readonly discussionTimerSeconds: number | null;
   readonly categories: readonly string[];
 }
@@ -422,6 +431,7 @@ export type ErrorCode =
   | 'NOT_JOINED'
   | 'NOT_YOUR_TURN'
   | 'TOO_LONG'
+  | 'TOO_FAST'
   | 'WRONG_PHASE'
   | 'NOT_HOST'
   /** The ruleset refused it. The detail is the engine's own message. */

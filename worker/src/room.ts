@@ -79,6 +79,35 @@ export const MAX_SAID = 240;
  */
 export const MAX_CHAT = 200;
 
+/**
+ * How long a seat is held for somebody who has gone quiet.
+ *
+ * Long enough for a locked phone, a tunnel, a call, or a browser deciding to
+ * discard a background tab. Short enough that a group is not stuck behind a
+ * person who shut their laptop twenty minutes ago.
+ */
+export const GRACE_MS = 5 * 60 * 1000;
+
+/**
+ * The rate limit: a burst of this many intents, refilled at {@link PER_SECOND}.
+ *
+ * Sized for a person, not a script. The fastest honest run of taps is a vote
+ * followed by a correction, and typing is one intent per line.
+ */
+export const BURST = 20;
+export const PER_SECOND = 4;
+
+/**
+ * The allowance before anybody has a token, which everybody shares.
+ *
+ * A socket that has not joined has no identity to count against, so there is
+ * one bucket for all of them — and that makes the size matter: a group of
+ * twenty all tapping join at the same moment is an ordinary Friday, and with
+ * the ordinary burst the last few were refused. Wide enough for a full room
+ * arriving at once, narrow enough that a thousand a second is still stopped.
+ */
+export const JOIN_BURST = MAX_PLAYERS * 3;
+
 /** A room with nobody in it is deleted after this long. See ONLINE.md. */
 export const ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -96,6 +125,17 @@ export interface StoredMember {
   readonly token: string;
   readonly name: string;
   readonly ready: boolean;
+  /**
+   * When this member's last socket went away, or null while they are here.
+   *
+   * Needed because a seat held for ever is a room held hostage: somebody who
+   * closes the tab without leaving is counted among "waiting for X to come
+   * back", and the deal stays blocked on a person who is not coming. After
+   * the grace window they are let go of — in the lobby by being removed, and
+   * mid-round by no longer being waited on, because a round's seats are
+   * frozen and cannot close up under it.
+   */
+  readonly awaySince?: number | null;
 }
 
 /**
@@ -180,6 +220,7 @@ export const defaultRules = (): PublicRules => ({
   hintsForImpostors: true,
   impostorsKnowEachOther: false,
   lapTimerSeconds: DEFAULT_LAP_TIMER,
+  typedClues: true,
   discussionTimerSeconds: null,
   categories: [...categories],
 });
@@ -239,8 +280,24 @@ export const blankRoom = (code: string, now: number): RoomRecord => ({
 
 // ----------------------------------------------------------------- the port
 
+/** One sender's allowance: how much is left, and when it was last counted. */
+export interface Bucket {
+  tokens: number;
+  at: number;
+}
+
 /** One open socket, as the room sees it. */
 export interface Sock {
+  /**
+   * Something stable to identify this connection by, across frames.
+   *
+   * Not the `Sock` itself: `index.ts` builds a fresh wrapper around the live
+   * WebSocket for every message, so anything keyed on the wrapper gets a new
+   * entry each time. The rate limiter was keyed that way and did nothing at
+   * all in production while passing its tests, because the test stub reuses
+   * one object. Return the underlying connection, whatever that is here.
+   */
+  readonly key: object;
   /** The member this socket joined as; null until a `join` succeeds. */
   token: string | null;
   send(data: string): void;
@@ -258,6 +315,17 @@ export interface RoomPort {
   now(): number;
   /** An opaque, unguessable member token. */
   newToken(): string;
+  /**
+   * Where the rate limiter keeps its buckets.
+   *
+   * On the port and not on the `Room`, because a `Room` lasts exactly one
+   * frame: `index.ts` builds a new one for every message, out of a record
+   * read back from storage. Anything the limiter remembers has to outlive
+   * that, and the object the Durable Object runtime keeps alive between
+   * messages is the only thing that does. Lost on hibernation, which costs
+   * nothing — an object quiet enough to be evicted was not being flooded.
+   */
+  readonly buckets: Map<string, Bucket>;
   /**
    * Randomness for the deal, injected so a round can be replayed exactly.
    *
@@ -335,7 +403,7 @@ export function parseIntent(raw: string): Intent | null {
 }
 
 /** Takes only the rule fields, of only the right types. Anything else is dropped. */
-function readRules(patch: Record<string, unknown>): Partial<PublicRules> {
+export function readRules(patch: Record<string, unknown>): Partial<PublicRules> {
   const out: Record<string, unknown> = {};
   const n = (k: string) => {
     if (typeof patch[k] === 'number' && Number.isFinite(patch[k])) out[k] = Math.round(patch[k]);
@@ -348,6 +416,7 @@ function readRules(patch: Record<string, unknown>): Partial<PublicRules> {
   n('lapTimerSeconds');
   b('hintsForImpostors');
   b('impostorsKnowEachOther');
+  b('typedClues');
   if (patch['discussionTimerSeconds'] === null) out['discussionTimerSeconds'] = null;
   else n('discussionTimerSeconds');
   if (Array.isArray(patch['categories'])) {
@@ -430,6 +499,13 @@ export class Room {
     const intent = parseIntent(raw);
     if (intent === null) return this.fail(sock, 'BAD_FRAME');
 
+    // Opportunistic, and cheap when there is nothing to do: the alarm sweeps
+    // every ten minutes, which would leave a room blocked for fifteen on a
+    // five-minute grace window. Anybody touching the room fixes it instead.
+    this.sweepAway();
+
+    if (!this.allow(sock, intent)) return this.fail(sock, 'TOO_FAST', 'Slow down');
+
     // `join` is the only thing an unidentified socket may send, because it is
     // what gives it an identity.
     if (intent.t === 'join') return this.join(sock, intent.name, intent.token);
@@ -466,10 +542,7 @@ export class Room {
       case 'say':
         return this.say(sock, me.token, intent.text);
       case 'next':
-        // Nothing waits on a human any more: every verdict screen moves on by
-        // itself. Kept in the protocol so an old client's frame is answered
-        // rather than silently dropped.
-        return this.fail(sock, 'WRONG_PHASE', 'Screens move on by themselves');
+        return this.hurry(sock, me.token);
       case 'pong':
         return;
       default: {
@@ -491,8 +564,92 @@ export class Room {
     sock.token = null;
     if (token === null) return;
     if (token === this.record.hostToken) this.migrateHost(token);
+    // Noted rather than acted on. Whether this is a tunnel or a closed laptop
+    // is only answerable by waiting, so the clock starts and the sweep
+    // decides later.
+    if (!this.connectedTokens().has(token)) this.markAway(token, this.port.now());
     this.touch();
     this.publish();
+  }
+
+  /**
+   * Whether this socket may send another intent yet.
+   *
+   * A token bucket, per socket, held in memory rather than in the record —
+   * losing it to hibernation costs nothing, because a hibernated object was
+   * not being flooded. Chat is the reason: every line is a storage write and
+   * a frame to everybody, so a client sending a thousand a second is a denial
+   * of service against the room, its storage and the free tier at once.
+   *
+   * Generous enough that nobody playing will ever see it. `pong` is exempt:
+   * it is the keepalive, and throttling it would close the socket it keeps.
+   */
+  private get buckets(): Map<string, Bucket> {
+    return this.port.buckets;
+  }
+
+  private allow(sock: Sock, intent: Intent): boolean {
+    if (intent.t === 'pong') return true;
+    const now = this.port.now();
+    // By member token first. `Sock.key` was meant to be the lasting identity
+    // and is not: a Durable Object hands back a fresh JS object for the same
+    // connection after hibernation, so a map keyed on it missed every time
+    // on a real server while passing every test. The token is stored in the
+    // socket's attachment and survives all of that. It also limits a person
+    // rather than a connection, which is the thing worth limiting.
+    const who = sock.token ?? 'anon';
+    const burst = sock.token === null ? JOIN_BURST : BURST;
+    const bucket = this.buckets.get(who) ?? { tokens: burst, at: now };
+    const refill = ((now - bucket.at) / 1000) * PER_SECOND;
+    const tokens = Math.min(burst, bucket.tokens + refill);
+    if (tokens < 1) {
+      this.buckets.set(who, { tokens, at: now });
+      return false;
+    }
+    this.buckets.set(who, { tokens: tokens - 1, at: now });
+    return true;
+  }
+
+  /** Stamps or clears a member's away clock. */
+  private markAway(token: string, at: number | null): void {
+    const members = this.record.members.map((m) =>
+      m.token === token ? { ...m, awaySince: at } : m,
+    );
+    this.write({ members });
+  }
+
+  /**
+   * Lets go of members who have been gone longer than the grace window.
+   *
+   * In the lobby they are removed outright, because a roster is only useful
+   * if it says who is actually there. Mid-round they keep their seat — the
+   * seats are frozen at the deal and cannot close up under a running round —
+   * and are simply no longer waited on, which the vote already handles by
+   * treating an absence as an abstention.
+   *
+   * Returns whether anything changed, so a sweep that finds nothing does not
+   * write to storage or wake every client.
+   */
+  sweepAway(): boolean {
+    const now = this.port.now();
+    const connected = this.connectedTokens();
+    const gone = (m: StoredMember): boolean =>
+      !connected.has(m.token) && m.awaySince != null && now - m.awaySince > GRACE_MS;
+
+    if (this.record.round !== null) return false;
+    const staying = this.record.members.filter((m) => !gone(m));
+    if (staying.length === this.record.members.length) return false;
+
+    this.write({ members: staying });
+    // The host may have been one of them, and a room with nobody in charge
+    // cannot be dealt — the same hole that once stranded a whole room.
+    const host = this.record.hostToken;
+    if (host === null || this.memberOf(host) === null) {
+      this.write({ hostToken: staying[0]?.token ?? null });
+    }
+    if (staying.length === 0) this.write({ hostToken: null });
+    this.publish();
+    return true;
   }
 
   // -------------------------------------------------------------- actions
@@ -511,7 +668,9 @@ export class Room {
       sock.token = token;
       this.write({
         members: this.record.members.map((m) =>
-          m.token === token ? { ...m, name: name === '' ? m.name : name } : m,
+          m.token === token
+            ? { ...m, name: name === '' ? m.name : name, awaySince: null }
+            : m,
         ),
       });
       this.welcome(sock, token);
@@ -525,7 +684,7 @@ export class Room {
     const fresh = this.port.newToken();
     sock.token = fresh;
     this.write({
-      members: [...this.record.members, { token: fresh, name, ready: false }],
+      members: [...this.record.members, { token: fresh, name, ready: false, awaySince: null }],
       // Whoever arrives at an empty room owns it.
       hostToken: this.record.hostToken ?? fresh,
     });
@@ -750,6 +909,9 @@ export class Room {
   /** Whose turn it is to type, or null when no lap is running. */
   private speakerIn(round: RoundState | null): number | null {
     if (round === null || round.phase.kind !== 'clue') return null;
+    // Companion mode has no queue: the clues are being said out loud, and
+    // naming a speaker the app cannot hear would only argue with the room.
+    if (!this.record.rules.typedClues) return null;
     return this.orderOf(round)[this.record.turn] ?? null;
   }
 
@@ -764,6 +926,9 @@ export class Room {
     const round = this.record.round;
     if (round === null || round.phase.kind !== 'clue') {
       return this.fail(sock, 'WRONG_PHASE', 'No clue lap is running');
+    }
+    if (!this.record.rules.typedClues) {
+      return this.fail(sock, 'WRONG_PHASE', 'This room says its clues out loud');
     }
     const seat = this.record.seats.indexOf(token);
     if (seat < 0) return this.fail(sock, 'NOT_JOINED', 'You are not in this round');
@@ -792,6 +957,33 @@ export class Room {
       // The lap is over, and only now does the engine hear about it.
       this.writeRound(endLap(round, this.port.random), { clues, turn: 0 });
     }
+    this.publish();
+  }
+
+  /**
+   * The host saying "we are done here", before the clock is.
+   *
+   * Only two phases take it, and only ever to go *forward*. A verdict screen
+   * does not: those move on by themselves, and a button on one would be a
+   * screen waiting on a person again. The clock still ends both of these, so
+   * a host who wanders off slows the room down and cannot stop it — which is
+   * the only arrangement where letting a human hurry things is safe.
+   *
+   * A spoken lap genuinely needs this. The app cannot hear the table, so
+   * without it a group that has all spoken sits watching a timer run down.
+   */
+  private hurry(sock: Sock, token: string): void {
+    if (token !== this.record.hostToken) return this.fail(sock, 'NOT_HOST');
+    const round = this.record.round;
+    const phase = round?.phase.kind;
+    if (round === null || (phase !== 'clue' && phase !== 'discussion')) {
+      return this.fail(sock, 'WRONG_PHASE', 'Screens move on by themselves');
+    }
+    if (phase === 'clue' && this.record.rules.typedClues) {
+      return this.fail(sock, 'WRONG_PHASE', 'The lap ends when everybody has typed');
+    }
+    const next = phase === 'clue' ? endLap(round, this.port.random) : openVote(round);
+    this.writeRound(this.settleRound(next), { turn: 0 });
     this.publish();
   }
 

@@ -925,15 +925,24 @@ cost of that choice is that nothing is playable until milestone 4.
 | 1 | ✅ **`view()` and `PlayerView`, local only.** Workspaces split, client renders from a view, leak test passes. No network. | The whole feature in one safe step. Ships value locally (one render path) and the security boundary exists before anything is on a wire. | done |
 | 2 | ✅ **Room skeleton.** DO, create and join by code, lobby, roster, host powers, reconnect by token, persistent room record. | Join and reconnect are the plumbing everything else sits on, and the part most likely to be wrong. Get it boring first. | done |
 | 3 | ✅ **Round transport.** Deal, per-player reveal, simultaneous vote, elimination, final guess, result, scoreboard — plus the clock that ends every phase. Still no chat or clue text. | Every phase moving over the wire, provable with scripted clients, before any free text exists to confuse the picture. | done |
-| 4 | **Chat and typed clue laps.** Turn pointer, 30-second clock, forfeits, clue log, discussion channel, ghost channel. **First playable build.** | The brief. Needs all three above it to exist, which is the price of skipping Companion mode. | 5–6 days |
-| 5 | **Failure handling in earnest.** Grace windows, abstentions, host migration, idle eviction, soak tests. | It will be half-built by now from necessity. This is making it deliberate rather than incidental. | 3–4 days |
-| 6 | **Companion toggle and polish.** Spoken-clue mode, share sheet, QR for the code, rejoin-from-link, rate limits. | Companion mode is now a variant of a working system rather than a scaffold, which is cheaper to add here than it was to start from. | 3–4 days |
+| 4 | ✅ **Chat and typed clue laps.** Turn pointer, 30-second clock, forfeits, clue log, discussion channel, ghost channel. **First playable build.** | The brief. Needs all three above it to exist, which is the price of skipping Companion mode. | done |
+| 5 | ✅ **Failure handling in earnest.** Grace windows, abstentions, host migration, idle eviction, rate limits, soak tests. | It will be half-built by now from necessity. This is making it deliberate rather than incidental. | done |
+| 6 | ✅ **Companion toggle and polish.** Spoken-clue mode, share sheet, rejoin-from-link, host may call the vote early. No QR — see below. | Companion mode is now a variant of a working system rather than a scaffold, which is cheaper to add here than it was to start from. | done |
 
 **Roughly four to five weeks** at a steady pace, with the first playable build at
 the end of week three rather than week two. The estimate that matters is
 milestone 5 — it is the one that always doubles.
 
-**What the first three actually taught.** Three bugs got through the unit tests
+**No QR code, and why.** The plan asked for one. Generating a QR is two
+hundred lines of Reed–Solomon and bit packing, and the only thing that proves
+it works is a camera — which no test here has. A QR that does not scan is
+worse than no QR, because it fails in somebody's hand in front of their
+friends rather than in CI. The share sheet covers the same need on the device
+the link is being sent from, and an invite link that carries the code is the
+part that actually saves anybody reading four letters down a phone. Revisit
+with a tested library if people turn out to be in the same room.
+
+**What building it actually taught.** Three bugs got through the unit tests
 and were caught by running the real thing: a room left permanently hostless once
 every member's phone had slept, a record from an older build crashing the alarm
 handler, and the final guess refused to the only people entitled to make it.
@@ -941,6 +950,18 @@ Two of the three are failure-handling bugs, found at milestones 2 and 3 rather
 than at 5 — which says the estimate above is honest about the size of milestone
 5 and wrong about where its work shows up. A stub can mark a socket closed; it
 cannot close one. Hence `verify-live.mjs`, which is not a nicety.
+
+Milestones 4 to 6 said the same thing twice more. The protocol version was
+written in the first commit and read by nobody until the clue log made a
+missing field crash a page; the rules reader silently dropped the
+spoken-clue toggle because adding a rule needs two files and nothing said so.
+Both are now tested — the second by a test that compares the reader's keys
+against the rule set, so the *next* rule cannot be forgotten the same way.
+
+And `soak.mjs`, which plays whole rounds in one room with phones dropping
+mid-lap. The unit tests ask whether a rule is right; the soak asks whether a
+room that has been used still works, which is a different question and the
+one every shipped bug here has turned out to be about.
 
 ---
 

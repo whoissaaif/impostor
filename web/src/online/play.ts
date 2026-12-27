@@ -105,6 +105,9 @@ const EXCUSES: Partial<Record<ErrorCode, string>> = {
   NOT_JOINED: 'You are not in that room any more.',
   NOT_HOST: 'Only the host can change that.',
   WRONG_PHASE: 'That cannot be done just now.',
+  TOO_FAST: 'Slow down a moment.',
+  TOO_LONG: 'That is too long.',
+  NOT_YOUR_TURN: 'Wait for your turn.',
   VERSION: 'This page is out of date. Reload it.',
   BAD_FRAME: 'The room did not understand that. It may be running a newer version.',
 };

@@ -17,10 +17,11 @@
  */
 import { isCode, newCode, normaliseCode } from '@impostor/shared/codes';
 import {
-  Room,
   ROOM_TTL_MS,
+  Room,
   blankRoom,
   restore,
+  type Bucket,
   type RoomPort,
   type RoomRecord,
   type Sock,
@@ -140,6 +141,16 @@ async function makeRoom(env: Env, attempts = 5): Promise<string | null> {
  * makes a reconnect after an eviction indistinguishable from a quiet moment.
  */
 export class RoomObject implements DurableObject {
+  /**
+   * Rate-limit buckets, by member token.
+   *
+   * On the Durable Object, which the runtime keeps alive between messages —
+   * the `Room` is rebuilt for every frame and the socket wrappers with it, so
+   * neither can remember anything. Emptied by hibernation, which is harmless:
+   * an object idle enough to be evicted is not the one being flooded.
+   */
+  private readonly buckets = new Map<string, Bucket>();
+
   constructor(
     private readonly state: DurableObjectState,
     private readonly env: Env,
@@ -220,6 +231,10 @@ export class RoomObject implements DurableObject {
       await this.withRoom((room) => room.onAlarm());
       return;
     }
+    // Nothing was due, so this is the sweep: let go of anybody whose grace
+    // window has run out. Without it a room with one closed laptop in it
+    // waits for ever on somebody who is not coming back, and nobody can deal.
+    await this.withRoom((room) => room.sweepAway());
     await this.schedule(record);
   }
 
@@ -265,6 +280,9 @@ export class RoomObject implements DurableObject {
       now: () => Date.now(),
       newToken: () => crypto.randomUUID(),
       random: () => Math.random(),
+      // Held on the object rather than made here, so it survives from one
+      // message to the next. A `Room` does not.
+      buckets: this.buckets,
     };
 
     change(new Room(port, record), sockets);
@@ -289,6 +307,16 @@ export class RoomObject implements DurableObject {
  */
 class HibernatedSock implements Sock {
   constructor(readonly ws: WebSocket) {}
+
+  /**
+   * The live socket, not this wrapper.
+   *
+   * A new wrapper is built for every message — see `withRoom` — so anything
+   * the room remembers per connection has to hang off the thing that lasts.
+   */
+  get key(): object {
+    return this.ws;
+  }
 
   get token(): string | null {
     const held = this.ws.deserializeAttachment() as { token?: unknown } | null;

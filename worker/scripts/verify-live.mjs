@@ -314,6 +314,82 @@ guest.close();
   b.close();
 }
 
+// --------------------------------------------- Companion mode and limits
+
+{
+  const code = await makeRoom();
+  const socks = [];
+  for (const name of ['Aisha', 'Ben', 'Carla']) {
+    const s = await join(code, name);
+    s.intend({ t: 'ready', ready: true });
+    socks.push(s);
+  }
+  await settle(300);
+  socks[0].intend({ t: 'rules', patch: { typedClues: false } });
+  await settle();
+  check('the spoken-clue toggle reaches everybody',
+    socks[1].view()?.rules?.typedClues === false,
+    String(socks[1].view()?.rules?.typedClues));
+
+  socks[0].intend({ t: 'deal' });
+  await settle(300);
+  for (const s of socks) s.intend({ t: 'seen' });
+  await settle(400);
+
+  check('a spoken lap names nobody', socks[0].view()?.round?.speaking === null,
+    String(socks[0].view()?.round?.speaking));
+  check('and times the whole lap instead',
+    (socks[0].view()?.round?.secondsLeft ?? 0) > 60,
+    String(socks[0].view()?.round?.secondsLeft));
+
+  socks[1].intend({ t: 'next' });
+  await settle();
+  check('a guest may not end the lap', socks[1].errors().includes('NOT_HOST'),
+    socks[1].errors().join(','));
+
+  const lapWas = socks[0].view()?.round?.phase?.lap;
+  socks[0].intend({ t: 'next' });
+  await settle(300);
+  check('the host may', socks[0].view()?.round?.phase?.lap !== lapWas,
+    `${lapWas} -> ${socks[0].view()?.round?.phase?.lap}`);
+
+  for (const s of socks) s.intend({ t: 'leave' });
+  await settle(300);
+  for (const s of socks) s.close();
+}
+
+// ------------------------------------------------------------ the limiter
+
+{
+  // In the lobby, where chat is open: a flood has to be refused by the rate
+  // limit and not by the phase, or the check proves nothing. This is the one
+  // that caught the limiter doing nothing at all on a real server — it was
+  // keyed on the socket wrapper, and `index.ts` builds a new one per frame.
+  const code = await makeRoom();
+  const a = await join(code, 'Aisha');
+  const b = await join(code, 'Ben');
+  await settle(300);
+  for (let i = 0; i < 60; i += 1) a.intend({ t: 'say', text: `x${i}` });
+  await settle(900);
+
+  check('a flood is refused rather than written',
+    a.errors().includes('TOO_FAST'), a.errors().slice(0, 4).join(','));
+  check('and only some of it is kept', (b.view()?.chat?.length ?? 99) < 40,
+    String(b.view()?.chat?.length));
+
+  await settle(3000);
+  a.intend({ t: 'say', text: 'again' });
+  await settle(400);
+  const last = b.view()?.chat?.at(-1)?.text;
+  check('somebody who slows down is heard again', last === 'again', String(last));
+
+  a.intend({ t: 'leave' });
+  b.intend({ t: 'leave' });
+  await settle(300);
+  a.close();
+  b.close();
+}
+
 // ------------------------------------------------------------- the round
 
 const game = await makeRoom();
