@@ -790,6 +790,97 @@ exist.
 
 ---
 
+## 23. Too much text on the screen — `doing`, one decision left
+
+The game is played off the phone. The phone deals, times and counts; the
+talking happens at the table. Every sentence on a screen is a sentence
+somebody reads instead of playing, and most of them explain something the
+screen has already shown.
+
+So this is a subtraction pass, not a redesign. Nine changes, in this order:
+
+1. **"Deal the cards" → "Start"** — `done`
+2. **"Pick a card" → "Pick your card"** — `done`
+3. **The menu loses its tagline** — `done`
+4. **The hand's two plain cards go blue with a square** — `done`
+5. **The parity meter comes off the live screens** — `done`
+6. **The reveal card says only "Hold to reveal"** — `done`
+7. **"Show it without holding" goes** — `done`
+8. **The vote loses its hand-over gate** — `done`
+9. **A last read of every remaining line** — `todo`
+
+### What each one is
+
+**1. "Deal the cards" → "Start".** One word, on the button that begins a
+round.
+
+**2. "Pick a card" → "Pick your card".** Yours, not a card: the screen is
+a grid of names and the instruction is to find your own.
+
+**3. The menu tagline.** "One phone. One secret word. Someone at this table
+does not have it." It explains the game to somebody who already opened it, and
+the hand of cards above the buttons says the same thing without a word.
+
+**4. The two plain cards go blue, with a square.** Blue here is `ArcadeInfo`,
+the same blue as Continue game and the chips.
+
+One thing to know before this gets repeated elsewhere: **blue is not the
+innocents' colour in this app, green is.** The word card is green, and the
+innocents' pips in the parity meter are green; blue has never meant a side.
+The hand reads well either way — blue against the impostor's yellow is a
+cleaner pair than green against it — but if the intent was for the art to use
+the colour the game already assigns to innocents, it is one word to change. So
+the hand becomes two innocents and one impostor rather than two blanks and a
+mark. The square replaces the pair of bars that went in a day ago: with the
+cards coloured there is nothing left for the bars to say.
+
+**5. The parity meter on the live screens.** The green-and-red pips above a
+running lap. The count is on the table in front of everybody; the phone does
+not need to keep score of who is left while people are talking.
+
+Taken off the clue lap and the discussion screen, which are the two that run
+while the table plays. Kept on the elimination screen, where it is the news
+itself — somebody has just gone out and the meter is what says what that did
+to the balance. If that one should go too, it is one line.
+
+**6. The reveal card.** Five pieces of text come off: the "Keep this to
+yourself" label, "Face down", "Yours alone", the paragraph explaining what
+holding does, and "HOLD HERE" on the strip. What is left is a card with **Hold
+to reveal** on it. The instruction and the label were saying the same thing in
+two sizes, and the paragraph explained a gesture that one word describes.
+
+**7. "Show it without holding".** The pill under the card, on both builds.
+
+The card itself took over the job. On Android it carries a custom
+accessibility action and a content description saying which way up it is; on
+the web it is `role="button"`, focusable, labelled, and turned with Enter or
+Space. Neither shows anything on screen. A key latches rather than holds,
+because there is no letting go of one.
+
+Worth recording, because it is the one thing here that is not only clutter: it
+was the way in for somebody who cannot press and hold — a press-and-hold is
+invisible to TalkBack and unreachable with a switch. Removing the button does
+not have to remove the path. The card carries a custom accessibility action
+instead, which is nothing on screen and everything to a screen reader.
+
+**8. The vote's hand-over gate.** "Hand it to — *name*", the "I am *name*"
+button, and "Nobody can see who voted for whom until the count." A whole
+screen between the phone arriving and the ballot, to confirm something the
+person holding it already knows.
+
+The ballot has to keep the name, though, or the phone no longer says whose
+turn it is — so the voter's name becomes the heading of the ballot itself.
+And the suspects stop being one-tap-and-cast: a ballot cannot be taken back,
+and with the gate gone a mis-tap on a phone being passed about would cast it.
+Pick a name, then **Next**.
+
+**9. The rest.** Two lines were not named and are left standing, because
+stripping a screen bare and leaving a sentence under the button is its own
+kind of untidy: "Read the card before you pass it on." / "Check nobody is
+reading over your shoulder first." under the reveal's confirm button. The
+button is dead until the card has been read, which already says the first of
+them. A decision rather than work.
+
 ## Build order, round one
 
 How it was actually done, which is the order that was planned.

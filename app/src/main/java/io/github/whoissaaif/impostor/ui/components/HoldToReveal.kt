@@ -5,9 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -34,7 +32,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -114,65 +115,66 @@ fun HoldToReveal(
         }
     }
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(Arcade.Gap),
-    ) {
-        val turn by animateFloatAsState(
-            targetValue = if (visible) 180f else 0f,
-            animationSpec = tween(durationMillis = Arcade.FlipMillis, easing = Arcade.FlipEasing),
-            label = "cardTurn",
-        )
+    val turn by animateFloatAsState(
+        targetValue = if (visible) 180f else 0f,
+        animationSpec = tween(durationMillis = Arcade.FlipMillis, easing = Arcade.FlipEasing),
+        label = "cardTurn",
+    )
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(CardRatio)
-                .graphicsLayer {
-                    rotationY = turn
-                    // Shallower than the default, which is so far back that a
-                    // half-turned card looks like a sliding door rather than a
-                    // card with a near edge and a far one.
-                    cameraDistance = 16f * this.density
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            held = true
-                            // False on a cancel — a finger sliding off the card,
-                            // or the gesture being taken by a scroll. Both mean
-                            // the same thing here, so neither is distinguished.
-                            tryAwaitRelease()
-                            held = false
-                        },
-                    )
-                },
-        ) {
-            if (turn < 90f) {
-                FaceDownCard()
-            } else {
-                // Counter-rotated, or the face is drawn as its own mirror
-                // image. The content is the card — it brings its own
-                // [CardFace] — so nothing wraps it here; wrapping it put a
-                // blank card around the real one.
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { rotationY = 180f },
-                    content = content,
+    Box(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(CardRatio)
+            // The gesture cannot be the only way in: a press-and-hold is
+            // invisible to TalkBack and unreachable with a switch or with
+            // limited dexterity. This is that way in, and it costs nothing
+            // on screen — the visible pill it replaces was one more line
+            // of text on a card that is meant to be bare.
+            .semantics {
+                contentDescription = if (kept) "Card, face up" else "Card, face down"
+                customActions = listOf(
+                    CustomAccessibilityAction(
+                        label = if (kept) "Turn the card back over" else "Turn the card over",
+                    ) {
+                        kept = !kept
+                        true
+                    },
                 )
             }
+            .graphicsLayer {
+                rotationY = turn
+                // Shallower than the default, which is so far back that a
+                // half-turned card looks like a sliding door rather than a
+                // card with a near edge and a far one.
+                cameraDistance = 16f * this.density
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        held = true
+                        // False on a cancel — a finger sliding off the card,
+                        // or the gesture being taken by a scroll. Both mean
+                        // the same thing here, so neither is distinguished.
+                        tryAwaitRelease()
+                        held = false
+                    },
+                )
+            },
+    ) {
+        if (turn < 90f) {
+            FaceDownCard()
+        } else {
+            // Counter-rotated, or the face is drawn as its own mirror
+            // image. The content is the card — it brings its own
+            // [CardFace] — so nothing wraps it here; wrapping it put a
+            // blank card around the real one.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationY = 180f },
+                content = content,
+            )
         }
-
-        // The gesture cannot be the only way in: a press-and-hold is invisible
-        // to TalkBack and unreachable with limited dexterity or a switch. This
-        // is a real focusable control rather than a semantics action bolted to
-        // the cover, and it is useful to everyone — a hold nobody knows about
-        // is not a feature.
-        ArcadePill(
-            text = if (kept) "Cover it again" else "Show it without holding",
-            onClick = { kept = !kept },
-        )
     }
 }
 
@@ -206,89 +208,24 @@ private fun CardFace(
 
 /**
  * The back of the card. Identical whatever is under it: the reveal cards are
- * coloured by role, so a cover that borrowed the card's own fill would announce
- * the impostor in green or pink before a word was read.
+ * coloured by role, so a cover that borrowed the card's own fill would
+ * announce the impostor in green or pink before a word was read.
+ *
+ * Four words, in the middle, and nothing else. What was here before — a
+ * label, a heading, a paragraph explaining the gesture and a marked strip
+ * saying where to put a thumb — said the same thing four times over, on a
+ * card whose whole job is to be picked up and held.
  */
 @Composable
 private fun FaceDownCard() {
     CardFace {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                "Face down",
-                style = MaterialTheme.typography.labelSmall,
-                color = ArcadeMuted,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Yours alone",
-                style = MaterialTheme.typography.displaySmall,
-                color = ArcadeInk,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Arcade.Gap))
-            Text(
-                "Hold a finger on the card to read it. Let go and it turns back " +
-                    "over, so it cannot be left face up when the phone moves on.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ArcadeMuted,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.weight(1f))
-            // A marked strip at the foot of the card, because a thumb lands
-            // where it is told to and anything above it stays clear of the hand.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(ArcadeAccent)
-                    .border(Arcade.Keyline, ArcadeInk, MaterialTheme.shapes.extraSmall)
-                    .padding(vertical = 14.dp),
-            ) {
-                Text(
-                    "HOLD HERE",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ArcadeInk,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-/** A low-emphasis keylined action: the way in that is not a gesture. */
-@Composable
-private fun ArcadePill(text: String, onClick: () -> Unit) {
-    val shape = MaterialTheme.shapes.small
-    val interaction = remember { MutableInteractionSource() }
-    val travel = pressTravel(interaction, Arcade.ShadowOffsetSmall)
-    Box(Modifier.padding(end = Arcade.ShadowOffsetSmall, bottom = Arcade.ShadowOffsetSmall)) {
-        Box(
-            Modifier
-                .offset(x = travel, y = travel)
-                .offsetShadow(shape, Arcade.ShadowOffsetSmall - travel)
-                .clip(shape)
-                .background(ArcadePaper)
-                .border(Arcade.Keyline, ArcadeInk, shape)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Text(
-                text = text.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = ArcadeInk,
-            )
-        }
+        Text(
+            "Hold to reveal",
+            style = MaterialTheme.typography.displaySmall,
+            color = ArcadeInk,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
 

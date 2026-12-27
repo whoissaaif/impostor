@@ -73,11 +73,6 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
     ArcadeScreen(scrollable = false) {
         ArcadeSectionLabel("A party game for 3\u201320")
         Text("Impostor", style = MaterialTheme.typography.displayLarge, color = ArcadeInk)
-        Text(
-            "One phone. One secret word. Someone at this table does not have it.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = ArcadeMuted,
-        )
 
         DealtHand(modifier = Modifier.weight(1f))
 
@@ -165,8 +160,8 @@ private fun DealtHand(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(-OVERLAP),
             verticalAlignment = Alignment.Bottom,
         ) {
-            HandCard(turn = -11f, lift = 0.dp, fill = ArcadePaper)
-            HandCard(turn = -2f, lift = cardHeight * 0.08f, fill = ArcadePaper)
+            HandCard(turn = -11f, lift = 0.dp, fill = ArcadeInfo)
+            HandCard(turn = -2f, lift = cardHeight * 0.08f, fill = ArcadeInfo)
             HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
         }
     }
@@ -213,40 +208,18 @@ private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, marked: Boolea
                     .border(Arcade.Keyline, ArcadeInk, CircleShape),
             )
         } else {
-            WordBars()
+            // A square against the marked card's disc. Two cards carrying the
+            // same mark and a third carrying a different one is the whole
+            // game in three shapes, and it needs no caption under it.
+            Box(
+                Modifier
+                    .fillMaxWidth(0.4f)
+                    .aspectRatio(1f)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(ArcadeInk),
+            )
         }
     }
-}
-
-/**
- * What is written on an innocent's card, with the word itself set aside.
- *
- * Two bars rather than one: a single bar is a dash, and two of unequal length
- * is the shape writing makes. They are what makes the marked card read as the
- * odd one out — three empty cards and a dot say nothing, because an empty card
- * is not something the others have and it does not.
- */
-@Composable
-private fun WordBars() {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        WordBar(0.54f)
-        WordBar(0.36f)
-    }
-}
-
-@Composable
-private fun WordBar(width: Float) {
-    Box(
-        Modifier
-            .fillMaxWidth(width)
-            .height(10.dp)
-            .clip(CircleShape)
-            .background(ArcadeInk),
-    )
 }
 
 /**

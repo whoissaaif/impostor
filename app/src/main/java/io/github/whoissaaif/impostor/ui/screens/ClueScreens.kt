@@ -27,7 +27,6 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeButton
 import io.github.whoissaaif.impostor.ui.components.ArcadeChip
 import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
-import io.github.whoissaaif.impostor.ui.components.ParityPips
 import io.github.whoissaaif.impostor.ui.components.rememberTableHaptics
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
@@ -80,15 +79,13 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
     }
 
     ArcadeScreen(home = vm::askToLeave) {
-        // The meter gets its own line rather than the end of this one. Twenty
-        // pips, a "vs" and six more is about 400dp at the top of the range —
-        // wider than a phone on its own, never mind sharing with a label. Put
-        // beside one it took the whole width and left the label a column of
-        // single letters.
+        // No parity meter while a lap is running. Who is left is sitting at
+        // the table in front of everybody; the phone counting it in the
+        // corner of a screen nobody is looking at was noise. It stays on the
+        // elimination screen, where it is the news itself.
         ArcadeSectionLabel(
             if (phase.tieBreak) "Tie-break lap" else "Lap ${phase.lap} of ${state.settings.clueLaps}",
         )
-        ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
 
         if (phase.tieBreak) {
             ArcadeSurface(color = ArcadeDanger) {
@@ -215,8 +212,6 @@ fun DiscussionScreen(vm: GameViewModel, state: RoundState) {
 
         ArcadeSurface {
             Text("Still in", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(Arcade.GapSmall))
-            ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
             Spacer(Modifier.height(Arcade.GapSmall))
             Row(horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall)) {
                 Text(

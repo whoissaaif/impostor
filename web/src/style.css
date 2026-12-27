@@ -406,33 +406,20 @@ input[type='text']:focus-visible {
   justify-content: center;
 }
 
-/* What is written on an innocent's card, with the word itself set aside. Two
-   bars rather than one: a single bar is a dash, and two of unequal length is
-   the shape writing makes. Three empty cards and a dot would say nothing — an
-   empty card is not something the others have and the marked one does not. */
-.hand .bars {
+/* A square against the marked card's disc. Two cards carrying the same mark
+   and a third carrying a different one is the whole game in three shapes, and
+   it needs no caption under it. */
+.hand .square {
   display: block;
-  width: 54%;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--ink);
-  position: relative;
-}
-
-.hand .bars::after {
-  content: '';
-  position: absolute;
-  top: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 67%;
-  height: 10px;
-  border-radius: 999px;
+  width: 40%;
+  aspect-ratio: 1;
+  border-radius: 6px;
   background: var(--ink);
 }
 
 .hand > div:nth-child(1),
 .hand > div:nth-child(2) {
+  background: var(--info);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -516,6 +503,13 @@ input[type='text']:focus-visible {
   gap: 8px;
 }
 
+.hold-word {
+  font-family: var(--display, inherit);
+  font-weight: 700;
+  font-size: clamp(1.6rem, 8vw, 2.2rem);
+  line-height: 1.1;
+}
+
 .flip-face .big {
   font-size: clamp(2rem, 11vw, 3rem);
 }
@@ -543,31 +537,6 @@ input[type='text']:focus-visible {
   font-family: var(--display, inherit);
   font-weight: 700;
   font-size: 1.15rem;
-}
-
-.hold-cover {
-  /* A held finger on text otherwise summons the selection handles and the
-     long-press callout, which would put a copy menu over the secret.
-     touch-action stays at manipulation rather than none: a scroll that steals
-     the gesture raises pointercancel, and covering the card is the right
-     answer to that anyway. */
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: manipulation;
-  cursor: pointer;
-}
-
-/* A marked strip at the foot of the cover. A thumb lands where it is told to,
-   and everything above it then stays clear of the hand holding the device. */
-.hold-strip {
-  margin-top: 8px;
-  background: var(--accent);
-  border: var(--keyline) solid var(--ink);
-  border-radius: 6px;
-  font-family: var(--display);
-  text-align: center;
-  padding: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

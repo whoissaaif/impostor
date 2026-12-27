@@ -39,6 +39,13 @@ function releaseCard(): void {
   window.dispatchEvent(new Event('pointerup'));
 }
 
+/** Turns the card the way somebody without a usable press-and-hold would. */
+function pressEnterOnCard(): void {
+  const card = app().querySelector('.flip');
+  if (!card) throw new Error(`No card on screen. Page reads: ${page().slice(0, 300)}`);
+  card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+
 /**
  * Types into a field the way a person does, which is the only way the editor
  * records anything: its inputs are patched on the input event rather than
@@ -81,9 +88,10 @@ function playARound(): void {
       click('end-lap');
     } else if (has('open-vote')) {
       click('open-vote');
-    } else if (has('handover')) {
-      click('handover');
-    } else if (has('ballot')) {
+    } else if (has('pick')) {
+      // Picking does not cast: Next is what casts, and it is dead until a
+      // name is picked.
+      click('pick');
       click('ballot');
     } else if (has('count')) {
       click('count');
@@ -206,7 +214,7 @@ describe('the menu and the saved games', () => {
     const saturday = all('game-open').find((el) => el.textContent?.includes('Saturday'))!;
     saturday.click();
     expect(all('name')).toHaveLength(6);
-    expect(page()).toContain('Deal round 2');
+    expect(page()).toContain('Start round 2');
 
     click('menu');
     click('continue');
@@ -283,7 +291,7 @@ describe('the menu and the saved games', () => {
     const open = all('game-open')[0]!;
     open.click();
     expect(all('name')).toHaveLength(4);
-    expect(page()).toContain('Deal round 3');
+    expect(page()).toContain('Start round 3');
     expect(page()).toContain('Aisha');
   });
 });
@@ -352,8 +360,10 @@ describe('leaving a round', () => {
         click('seen');
       } else if (has('end-lap')) click('end-lap');
       else if (has('open-vote')) click('open-vote');
-      else if (has('handover')) click('handover');
-      else if (has('ballot')) click('ballot');
+      else if (has('pick')) {
+        click('pick');
+        click('ballot');
+      }
       else if (has('count')) click('count');
       else if (has('tie-break')) click('tie-break');
       else if (has('resolve')) click('resolve');
@@ -385,7 +395,7 @@ describe('leaving a round', () => {
     click('leave-ask');
     expect(page()).toContain('Leave the round?');
     click('leave-keep');
-    expect(page()).toContain('Pick a card');
+    expect(page()).toContain('Pick your card');
   });
 
   it('keeps the board on save, counting the round as played', () => {
@@ -398,7 +408,7 @@ describe('leaving a round', () => {
     expect(page()).toContain('Friday');
     expect(page()).toContain('1 round');
     click('game-open');
-    expect(page()).toContain('Deal round 2');
+    expect(page()).toContain('Start round 2');
   });
 
   it('undoes the deal when told to, putting the word back', () => {
@@ -411,7 +421,7 @@ describe('leaving a round', () => {
     click('continue');
     expect(page()).toContain('Not dealt yet');
     click('game-open');
-    expect(page()).toContain('Deal the cards');
+    expect(page()).toContain('Start');
   });
 
   it('never prints the secret word on the prompt', () => {
@@ -459,7 +469,7 @@ describe('the face-down reveal card', () => {
     // a screen that looks blank, now that both faces are in the tree.
     const back = app().querySelector<HTMLElement>('.flip-back')!;
     const front = app().querySelector<HTMLElement>('.flip-front')!;
-    expect(back.textContent).toContain('HOLD HERE');
+    expect(back.textContent).toContain('Hold to reveal');
     expect(back.textContent).not.toContain('Your word');
     expect(back.textContent).not.toContain('You are the');
     expect(secret()).toMatch(/Your word|You are the/);
@@ -530,24 +540,29 @@ describe('the face-down reveal card', () => {
 
   it('offers a way in that is not a gesture, and covers again on request', () => {
     openFirstCard();
-    // A press-and-hold is invisible to a screen reader and unreachable with a
-    // switch or with limited dexterity, so the gesture cannot be the only way.
-    expect(has('hold-keep')).toBe(true);
-    click('hold-keep');
+    // A press-and-hold cannot be performed with a keyboard, a switch or a
+    // screen reader, so the gesture cannot be the only way. The card itself
+    // is the control now that the button offering the alternative is gone:
+    // focusable, labelled, and turned with a key.
+    const card = () => app().querySelector<HTMLElement>('.flip')!;
+    expect(card().getAttribute('role')).toBe('button');
+    expect(card().getAttribute('tabindex')).toBe('0');
+
+    pressEnterOnCard();
     expect(faceOf()).toBe('up');
     expect(has('seen')).toBe(true);
 
-    // A kept card is not a held one: letting go of nothing must not drop it.
+    // A latched card is not a held one: letting go of nothing must not drop it.
     releaseCard();
     expect(faceOf()).toBe('up');
 
-    click('hold-keep');
+    pressEnterOnCard();
     expect(faceOf()).toBe('down');
   });
 
   it('drops a kept card when the app goes away, and says so on the page', () => {
     openFirstCard();
-    click('hold-keep');
+    pressEnterOnCard();
     // jsdom reports the document as visible for ever, so the state the handler
     // reads has to be stubbed. Without it this test passes on a handler that
     // never runs.
@@ -556,14 +571,14 @@ describe('the face-down reveal card', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     if (visible) Object.defineProperty(document, 'visibilityState', visible);
     expect(faceOf()).toBe('down');
-    // The full render matters here: the pill still reads "Cover it again"
+    // The full render matters here: the card's own label still says "face up"
     // otherwise, and only the markup says which state the card is in.
-    expect(page()).toContain('Show it without holding');
+    expect(app().querySelector('.flip')?.getAttribute('aria-label')).toContain('face down');
   });
 
   it('starts the next card face down, however the last one was read', () => {
     openFirstCard();
-    click('hold-keep');
+    pressEnterOnCard();
     expect(faceOf()).toBe('up');
     click('seen');
 
@@ -612,12 +627,14 @@ describe('the page', () => {
     }
     while (has('end-lap')) click('end-lap');
     click('open-vote');
-    for (let voter = 0; voter < 5 && has('handover'); voter++) {
-      const name = page().match(/Hand it to(\w+(?: \w+)*)/)?.[1] ?? '';
-      click('handover');
-      const options = live('ballot').map((el) => el.textContent?.trim() ?? '');
+    for (let voter = 0; voter < 5 && has('pick'); voter++) {
+      // The voter's name is the heading now that the hand-over card is gone,
+      // and it is the only thing saying whose ballot this is.
+      const name = app().querySelector('h2')?.textContent?.trim() ?? '';
+      const options = live('pick').map((el) => el.textContent?.trim() ?? '');
       expect(options).toHaveLength(4);
       expect(options).not.toContain(name);
+      click('pick');
       click('ballot');
     }
     expect(has('count')).toBe(true);
@@ -640,7 +657,7 @@ describe('the page', () => {
 
     expect(all('name')).toHaveLength(6);
     expect(page()).toContain('Scoreboard');
-    expect(page()).toContain('Deal round 2');
+    expect(page()).toContain('Start round 2');
   });
 
   it('refuses to deal when a name is blank, and recovers when it is filled', () => {

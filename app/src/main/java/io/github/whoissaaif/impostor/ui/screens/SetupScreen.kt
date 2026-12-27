@@ -132,7 +132,7 @@ fun SetupScreen(vm: GameViewModel, game: SavedGame) {
 
         Spacer(Modifier.height(0.dp))
         ArcadeButton(
-            text = if (vm.roundNumber == 0) "Deal the cards" else "Deal round ${vm.roundNumber + 1}",
+            text = if (vm.roundNumber == 0) "Start" else "Start round ${vm.roundNumber + 1}",
             onClick = vm::startRound,
             enabled = problems.isEmpty(),
             modifier = Modifier.fillMaxWidth(),

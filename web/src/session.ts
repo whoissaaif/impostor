@@ -90,8 +90,8 @@ export interface Session {
    */
   cardKept: boolean;
   lastAward: Record<number, number>;
-  /** Whether the current voter has taken the device. Resets with each voter. */
-  handedOver: boolean;
+  /** The suspect this voter has picked but not yet cast. Resets per voter. */
+  pickedSuspect: number | null;
   /** Whether the home prompt is up over a round in progress. */
   leaving: boolean;
   /** The categories this table has written for itself. */
@@ -369,7 +369,7 @@ export function load(now: number = Date.now()): Session {
     cardLooked: false,
     cardKept: false,
     lastAward: {},
-    handedOver: false,
+    pickedSuspect: null,
     leaving: false,
     customPacks,
     draft: null,

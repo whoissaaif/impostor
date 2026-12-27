@@ -236,6 +236,21 @@ and its corners then swing outside that box — at 11 degrees a card stands abou
 17dp proud on each outer edge. Measure against the full width and the ends of
 the composition run off the screen while the source still looks right.
 
+### Words on a screen
+
+The game is played off the phone. The phone deals, times and counts; the
+talking happens at the table. Every sentence on a screen is a sentence
+somebody reads instead of playing.
+
+So: a screen says what it is and what to do, once. If the drawing says it, the
+caption goes. If the button says it, the label above it goes. If the heading
+and the instruction are the same sentence at two sizes, keep one. A disabled
+button already says why it is disabled by being disabled.
+
+What does not go is the one piece of text that tells the table whose turn it
+is. The reveal card and the ballot both carry a name, and neither name is
+decoration — it is the only thing saying who should be holding the phone.
+
 ### The reveal card
 
 It is a card, at a card's proportion, turning about its own axis — not a panel

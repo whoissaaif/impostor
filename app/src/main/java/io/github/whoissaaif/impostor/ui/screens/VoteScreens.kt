@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.game.RoundEngine
@@ -33,20 +32,25 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
+import io.github.whoissaaif.impostor.ui.theme.ArcadePaper
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 
 /**
  * The private ballot, one player at a time on the shared phone.
  *
- * Two taps per voter, not one: a hand-over card comes first so the phone can
- * change hands before any candidate appears, and the running tally is never
- * shown. Without that gap the previous player's choice would still be on screen
- * when the next person takes the phone.
+ * The voter's name is the heading, and it is load-bearing rather than
+ * decoration: it is the only thing telling the table whose ballot the phone is
+ * holding, now that the hand-over card that used to say so is gone. The
+ * running tally is never shown, and a cast ballot goes straight to the next
+ * voter's screen, so nobody's choice is still up when the phone changes hands.
+ *
+ * Picking a name does not cast it. A ballot cannot be taken back, and a phone
+ * being passed about collects stray taps; the ballot is cast by Next.
  */
 @Composable
 fun VoteScreen(vm: GameViewModel, state: RoundState, phase: Phase.Vote) {
     val voter = vm.currentVoter
-    var handedOver by remember(voter?.id) { mutableStateOf(false) }
+    var picked by remember(voter?.id) { mutableStateOf<Int?>(null) }
     val castSoFar = phase.ballots.size
     val tap = rememberTableHaptics()
 
@@ -69,50 +73,30 @@ fun VoteScreen(vm: GameViewModel, state: RoundState, phase: Phase.Vote) {
                 onClick = vm::closeVote,
                 modifier = Modifier.fillMaxWidth(),
             )
-        } else if (!handedOver) {
-            Text("Pass the phone", style = MaterialTheme.typography.displaySmall, color = ArcadeInk)
-            ArcadeSurface(color = ArcadeAccent, contentPadding = 24.dp) {
-                Text("Hand it to", style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.height(Arcade.GapSmall))
-                Text(
-                    voter.name,
-                    style = MaterialTheme.typography.displayMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            ArcadeButton(
-                text = "I am ${voter.name}",
-                onClick = { handedOver = true },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "Nobody can see who voted for whom until the count.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ArcadeMuted,
-            )
         } else {
-            Text("Who is it?", style = MaterialTheme.typography.displaySmall, color = ArcadeInk)
-            Text(
-                "${voter.name}, pick one. You cannot vote for yourself.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ArcadeMuted,
-            )
+            Text(voter.name, style = MaterialTheme.typography.displaySmall, color = ArcadeInk)
             Spacer(Modifier.height(0.dp))
             RoundEngine.eligibleSuspects(state, voter.id).forEach { suspect ->
+                val chosen = picked == suspect.id
                 ArcadeSurface(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        // A ballot cannot be taken back, and the next screen is
-                        // the next voter's hand-over card rather than anything
-                        // that confirms what was chosen.
-                        tap.ballotCast()
-                        vm.castBallot(suspect.id)
-                    },
+                    color = if (chosen) ArcadeAccent else ArcadePaper,
+                    onClick = { picked = suspect.id },
                 ) {
                     Text(suspect.name, style = MaterialTheme.typography.headlineSmall)
                 }
             }
+            Spacer(Modifier.height(0.dp))
+            ArcadeButton(
+                text = "Next",
+                onClick = {
+                    val id = picked ?: return@ArcadeButton
+                    tap.ballotCast()
+                    vm.castBallot(id)
+                },
+                enabled = picked != null,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         Spacer(Modifier.height(Arcade.Gap))
     }

@@ -19,14 +19,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.game.RoundState
 import io.github.whoissaaif.impostor.ui.GameViewModel
 import io.github.whoissaaif.impostor.ui.components.ArcadeButton
 import io.github.whoissaaif.impostor.ui.components.ArcadeChip
-import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
 import io.github.whoissaaif.impostor.ui.components.HoldToReveal
 import io.github.whoissaaif.impostor.ui.components.RevealCardFace
@@ -55,7 +53,7 @@ fun CardGridScreen(vm: GameViewModel, state: RoundState, phase: Phase.Reveal) {
     ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(
-                "Pick a card",
+                "Pick your card",
                 style = MaterialTheme.typography.displaySmall,
                 color = ArcadeInk,
                 modifier = Modifier.weight(1f),
@@ -135,7 +133,6 @@ fun RevealCardScreen(vm: GameViewModel, state: RoundState, playerId: Int) {
     var looked by remember(playerId) { mutableStateOf(false) }
 
     ArcadeScreen(home = vm::askToLeave) {
-        ArcadeSectionLabel("Keep this to yourself")
         Text(player.name, style = MaterialTheme.typography.displaySmall, color = ArcadeInk)
 
         Spacer(Modifier.height(0.dp))

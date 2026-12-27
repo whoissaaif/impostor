@@ -290,7 +290,7 @@ function startRound(): void {
   }
   session.lastAward = {};
   session.openCardId = null;
-  session.handedOver = false;
+  session.pickedSuspect = null;
   session.round = deal(settings, secret);
   save(session);
   render();
@@ -560,10 +560,6 @@ function handle(action: string, arg: string | undefined): void {
       session.cardLooked = false;
       session.cardKept = false;
       return render();
-    case 'hold-keep':
-      session.cardKept = !session.cardKept;
-      if (session.cardKept) session.cardLooked = true;
-      return render();
     case 'seen': {
       const id = session.openCardId;
       // Not merely defensive: the button is disabled until the card has been
@@ -577,20 +573,23 @@ function handle(action: string, arg: string | undefined): void {
       return advance(endLap(round));
     case 'open-vote':
       return advance(openVote(round));
-    case 'handover':
-      session.handedOver = true;
+    case 'pick':
+      session.pickedSuspect = index;
       return render();
     case 'ballot': {
       const voter = currentVoter(round);
-      if (!voter) return;
-      session.handedOver = false;
-      return advance(castBallot(round, voter.id, index));
+      const choice = session.pickedSuspect;
+      // Not merely defensive: Next is disabled until a name is picked, and a
+      // ballot that slipped through would be cast for nobody.
+      if (!voter || choice === null) return;
+      session.pickedSuspect = null;
+      return advance(castBallot(round, voter.id, choice));
     }
     case 'count':
       if (!voteComplete(round)) return;
       return advance(closeVote(round));
     case 'tie-break':
-      session.handedOver = false;
+      session.pickedSuspect = null;
       return advance(startTieBreakLap(round));
     case 'resolve':
       return advance(resolveElimination(round));
@@ -666,6 +665,25 @@ app.addEventListener('pointerdown', (event) => {
   // halfway through its own turn would drop back under a stationary thumb.
   if (!target.closest('.flip')) return;
   faceCard(true);
+});
+
+/**
+ * The way in that is not a gesture.
+ *
+ * A press-and-hold cannot be performed with a keyboard, a switch or a screen
+ * reader, and the visible button that used to offer the alternative is gone —
+ * it was one more line of text on a screen meant to be bare. The card itself
+ * is the control instead: focusable, labelled, and turned with a key. It
+ * latches rather than holds, because there is no "let go" on a key.
+ */
+app.addEventListener('keydown', (event) => {
+  const target = event.target;
+  if (!(target instanceof Element) || !target.closest('.flip')) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  session.cardKept = !session.cardKept;
+  if (session.cardKept) session.cardLooked = true;
+  render();
 });
 
 /**

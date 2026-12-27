@@ -182,10 +182,9 @@ export function menuScreen(_s: Session): string {
   return `
     <p class="label">A party game for 3&ndash;20</p>
     <h1>Impostor</h1>
-    <p class="lede">One device. One secret word. Someone here does not have it.</p>
     <div class="hand" aria-hidden="true">
-      <div><span class="bars"></span></div>
-      <div><span class="bars"></span></div>
+      <div><span class="square"></span></div>
+      <div><span class="square"></span></div>
       <div><span class="dot"></span></div>
     </div>
     <button class="wide" ${act('new-game')}>New game</button>
@@ -324,7 +323,7 @@ export function setupScreen(s: Session, game: SavedGame): string {
         : ''
     }
     <button class="wide" ${act('deal')} ${problems.length > 0 ? 'disabled' : ''}>
-      ${game.roundNumber === 0 ? 'Deal the cards' : `Deal round ${game.roundNumber + 1}`}
+      ${game.roundNumber === 0 ? 'Start' : `Start round ${game.roundNumber + 1}`}
     </button>`;
 }
 
@@ -573,7 +572,7 @@ export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, 
     .join('');
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <div class="row between"><h2>Pick a card</h2>${chip(`Round ${roundNumberOf(s)}`, 'accent')}</div>
+    <div class="row between"><h2>Pick your card</h2>${chip(`Round ${roundNumberOf(s)}`, 'accent')}</div>
     <p class="lede">${
       left === r.players.length
         ? 'Tap your own name, read it, then pass the device on.'
@@ -648,25 +647,16 @@ export function revealCardScreen(s: Session, r: RoundState, playerId: number): s
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <p class="label">Keep this to yourself</p>
     <h2>${esc(who.name)}</h2>
-    <div class="flip" data-face="${up ? 'up' : 'down'}">
+    <div class="flip" data-face="${up ? 'up' : 'down'}" role="button" tabindex="0"
+      aria-label="${up ? 'Card, face up' : 'Card, face down'}. Press Enter to turn it over.">
       <div class="flip-inner">
         <div class="flip-face flip-back"${up ? ' inert aria-hidden="true"' : ''}>
-          <span class="label">Face down</span>
-          <div class="flip-middle">
-            <div class="card-title">Yours alone</div>
-            <p>Hold a finger on the card to read it. Let go and it turns back
-              over, so it cannot be left face up when the device moves on.</p>
-          </div>
-          <div class="flip-foot"><div class="hold-strip">HOLD HERE</div></div>
+          <div class="flip-middle"><div class="hold-word">Hold to reveal</div></div>
         </div>
         ${up ? face : face.replace('class="flip-face', 'inert aria-hidden="true" class="flip-face')}
       </div>
     </div>
-    <button class="paper" ${act('hold-keep')}>
-      ${s.cardKept ? 'Cover it again' : 'Show it without holding'}
-    </button>
     <button class="wide" ${act('seen')} ${s.cardLooked ? '' : 'disabled'}>
       Got it &mdash; pass it on
     </button>
@@ -702,7 +692,6 @@ export function clueScreen(
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${r.settings.clueLaps}`}</span>
-    ${pips(aliveInnocents(r), aliveImpostors(r))}
     ${
       phase.tieBreak
         ? `<div class="card danger"><div class="card-title">The vote deadlocked</div>
@@ -743,7 +732,6 @@ export function discussionScreen(r: RoundState, seconds: number | null): string 
     }
     <div class="card">
       <div class="card-title">Still in</div>
-      ${pips(aliveInnocents(r), aliveImpostors(r))}
       <p>${esc(alive(r).map((p) => p.name).join(' \u00b7 '))}</p>
     </div>
     <button class="wide" ${act('open-vote')}>Vote now</button>`;
@@ -770,25 +758,25 @@ export function voteScreen(
         <p>Every ballot is cast. Put the device where everyone can see it.</p></div>
       <button class="wide" ${act('count')}>Count the votes</button>`;
   }
-  if (!s.handedOver) {
-    return `${head}
-      <h2>Pass the device</h2>
-      <div class="card accent" style="padding:22px">
-        <span class="label">Hand it to</span><div class="big">${esc(voter.name)}</div></div>
-      <button class="wide" ${act('handover')}>I am ${esc(voter.name)}</button>
-      <p class="lede" style="font-size:.85rem">Nobody can see who voted for whom until the count.</p>`;
-  }
+  // The voter's name is the heading, and it is load-bearing rather than
+  // decoration: it is the only thing telling the table whose ballot the device
+  // is holding, now that the hand-over card that used to say so is gone.
+  //
+  // Picking a name does not cast it. A ballot cannot be taken back, and a
+  // device being passed about collects stray taps; Next is what casts it.
   const options = eligibleSuspects(r, voter.id)
     .map(
       (p) =>
-        `<button class="card pick wide" ${act('ballot', p.id)}><span class="card-title">${esc(p.name)}</span></button>`,
+        `<button class="card pick wide ${s.pickedSuspect === p.id ? 'accent' : ''}"
+          aria-pressed="${s.pickedSuspect === p.id}"
+          ${act('pick', p.id)}><span class="card-title">${esc(p.name)}</span></button>`,
     )
     .join('');
   return `
     ${head}
-    <h2>Who is it?</h2>
-    <p class="lede">${esc(voter.name)}, pick one. You cannot vote for yourself.</p>
-    ${options}`;
+    <h2>${esc(voter.name)}</h2>
+    ${options}
+    <button class="wide" ${act('ballot')} ${s.pickedSuspect === null ? 'disabled' : ''}>Next</button>`;
 }
 
 export function tieScreen(r: RoundState, phase: Extract<Phase, { kind: 'tieVoided' }>): string {
