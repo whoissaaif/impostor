@@ -1,9 +1,14 @@
 package io.github.whoissaaif.impostor.ui.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,11 +29,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -39,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.whoissaaif.impostor.game.Role as PlayerRole
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
@@ -51,6 +62,7 @@ import io.github.whoissaaif.impostor.ui.theme.ArcadeSpent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSpentInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeSuccess
 import io.github.whoissaaif.impostor.ui.theme.ImpostorTheme
+import kotlin.math.roundToInt
 
 /**
  * Draws the hard offset shadow behind a shape. No blur and no alpha: this is a
@@ -68,6 +80,42 @@ fun Modifier.offsetShadow(
     translate(left = shift, top = shift) {
         drawOutline(outline = outline, color = color)
     }
+}
+
+/**
+ * How far a surface has sunk into the page under a finger, in dp.
+ *
+ * Shadow already carries state in this app — present means actionable, gone
+ * means spent — so the press falls straight out of a rule that was already
+ * written down: the face slides down-right by exactly its own shadow offset
+ * while the shadow shrinks to nothing, as though the card were pressed flat
+ * against the paper. Releasing lifts it again.
+ *
+ * It returns a distance rather than wrapping the whole modifier chain, because
+ * the order matters and is clearer written out: `offset` first, then
+ * [offsetShadow] with what is left of the shadow, then the fill and the
+ * keyline. One function, so every button, card and chip presses identically and
+ * nobody re-derives it.
+ *
+ * "Remove animations" needs no handling here. Compose feeds the system's
+ * `ANIMATOR_DURATION_SCALE` to its animations through `MotionDurationScale`, and
+ * a scale of zero makes them *arrive* rather than hurry — which is what the
+ * setting asks for. The rule that follows: animate with the animation APIs and
+ * never hand-roll one from `withFrameNanos`, which would ignore the setting.
+ */
+@Composable
+fun pressTravel(
+    interaction: InteractionSource,
+    shadow: Dp = Arcade.ShadowOffset,
+    enabled: Boolean = true,
+): Dp {
+    val pressed by interaction.collectIsPressedAsState()
+    val travel by animateDpAsState(
+        targetValue = if (pressed && enabled) shadow else 0.dp,
+        animationSpec = tween(durationMillis = Arcade.PressMillis, easing = LinearEasing),
+        label = "arcadePress",
+    )
+    return travel
 }
 
 /**
@@ -92,19 +140,31 @@ fun ArcadeSurface(
     val ink = if (spent) ArcadeSpentInk else ArcadeInk
     val lift = if (spent) 0.dp else shadow
 
+    // A card that can be tapped presses like a button, because it is one: the
+    // card grid, the ballot and the saved games list are all built from this.
+    val interaction = remember { MutableInteractionSource() }
+    val travel = pressTravel(interaction, lift, enabled = onClick != null && !spent)
+
     // The outer padding reserves the shadow's footprint, so a card never
-    // overdraws its neighbour and a Column needs no compensating spacing.
+    // overdraws its neighbour, a Column needs no compensating spacing, and a
+    // press has somewhere to move into without shifting its neighbours.
     Box(modifier = modifier.padding(end = lift, bottom = lift)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offsetShadow(shape, lift)
+                .offset(x = travel, y = travel)
+                .offsetShadow(shape, lift - travel)
                 .clip(shape)
                 .background(fill)
                 .border(Arcade.Keyline, ArcadeInk, shape)
                 .then(
                     if (onClick != null && !spent) {
-                        Modifier.clickable(role = Role.Button, onClick = onClick)
+                        Modifier.clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
                     } else {
                         Modifier
                     },
@@ -132,11 +192,7 @@ fun ArcadeButton(
     enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val travel by animateDpAsState(
-        targetValue = if (pressed && enabled) Arcade.ShadowOffset else 0.dp,
-        label = "arcadeButtonPress",
-    )
+    val travel = pressTravel(interaction, enabled = enabled)
     val shape = MaterialTheme.shapes.medium
     val fill = if (enabled) color else ArcadeSpent
     val ink = if (enabled) ArcadeInk else ArcadeSpentInk
@@ -198,24 +254,62 @@ fun ArcadeChip(
 }
 
 /**
+ * Counts from [from] up to [target], and returns whatever it is passing through.
+ *
+ * The scoreboard used to snap to its new total, which is the one number on the
+ * result screen anybody is actually waiting for. Counting is also the only
+ * motion in the app that says *how much* changed rather than merely that
+ * something did — four points takes visibly longer to arrive than one.
+ *
+ * `animate` is driven by Compose's own clock, so "Remove animations" lands it on
+ * [target] at once instead of counting faster.
+ */
+@Composable
+fun rememberCountUp(target: Int, from: Int): Int {
+    var shown by remember(target, from) { mutableIntStateOf(from) }
+    LaunchedEffect(target, from) {
+        animate(
+            initialValue = from.toFloat(),
+            targetValue = target.toFloat(),
+            animationSpec = tween(durationMillis = Arcade.CountMillis, easing = LinearEasing),
+        ) { value, _ -> shown = value.roundToInt() }
+    }
+    return shown
+}
+
+/**
  * The parity meter: one pip per living player, impostors in danger colour.
  *
  * It only works because a player's role is revealed the moment they are voted
  * out. If roles were ever hidden until the end, this component could not exist.
+ *
+ * @param justOut the role of a player who has just gone, or null. Aliased
+ *   to `PlayerRole` here because `Role` in this file already means the
+ *   semantics role every button carries. Their pip is
+ *   drawn with the rest and then shrinks out of the row, so the meter is seen to
+ *   lose one rather than merely being shorter than it was a screen ago. It has
+ *   to be passed in: each screen composes its own meter from the counts as they
+ *   are *now*, so nothing inside here can remember what the last screen showed.
  */
 @Composable
 fun ParityPips(
     innocents: Int,
     impostors: Int,
     modifier: Modifier = Modifier,
+    justOut: PlayerRole? = null,
 ) {
+    // True for one composition, then false, which is what starts the shrink.
+    var leaving by remember(justOut) { mutableStateOf(justOut != null) }
+    LaunchedEffect(justOut) { leaving = false }
+
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(innocents) { Pip(ArcadeSuccess) }
-        if (impostors > 0) {
+        if (justOut == PlayerRole.INNOCENT) Pip(ArcadeSuccess, present = leaving)
+        if (impostors > 0 || justOut == PlayerRole.IMPOSTOR) {
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "vs",
@@ -224,15 +318,34 @@ fun ParityPips(
             )
             Spacer(Modifier.width(6.dp))
             repeat(impostors) { Pip(ArcadeDanger) }
+            if (justOut == PlayerRole.IMPOSTOR) Pip(ArcadeDanger, present = leaving)
         }
     }
 }
 
+/**
+ * One pip. A pip on its way out scales to nothing and then stops being laid out
+ * at all, so the row closes up behind it.
+ *
+ * Scale rather than alpha: the look is screen-printed and nothing in it fades.
+ * A square of flat ink shrinking to a point reads as a counter being taken off
+ * the table, which is what has happened.
+ */
 @Composable
-private fun Pip(color: Color) {
+private fun Pip(color: Color, present: Boolean = true) {
+    val scale by animateFloatAsState(
+        targetValue = if (present) 1f else 0f,
+        animationSpec = tween(durationMillis = Arcade.TurnMillis, easing = LinearEasing),
+        label = "pip",
+    )
+    if (scale == 0f) return
     Box(
         Modifier
             .size(14.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(MaterialTheme.shapes.extraSmall)
             .background(color)
             .border(2.dp, ArcadeInk, MaterialTheme.shapes.extraSmall),

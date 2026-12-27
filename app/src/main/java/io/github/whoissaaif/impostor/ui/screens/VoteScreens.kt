@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.whoissaaif.impostor.game.Phase
 import io.github.whoissaaif.impostor.game.RoundEngine
+import io.github.whoissaaif.impostor.game.Role
 import io.github.whoissaaif.impostor.game.RoundState
 import io.github.whoissaaif.impostor.ui.GameViewModel
 import io.github.whoissaaif.impostor.ui.components.ArcadeButton
@@ -206,7 +207,13 @@ fun EliminationScreen(vm: GameViewModel, state: RoundState, phase: Phase.Elimina
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                ParityPips(innocents = state.aliveInnocents, impostors = state.aliveImpostors)
+                ParityPips(
+                    innocents = state.aliveInnocents,
+                    impostors = state.aliveImpostors,
+                    // The meter is seen to lose the pip rather than simply
+                    // being a pip shorter than it was on the vote screen.
+                    justOut = if (phase.wasImpostor) Role.IMPOSTOR else Role.INNOCENT,
+                )
             }
             Spacer(Modifier.height(Arcade.GapSmall))
             Text(

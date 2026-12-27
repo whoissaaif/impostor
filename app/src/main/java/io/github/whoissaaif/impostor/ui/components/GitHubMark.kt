@@ -3,10 +3,13 @@ package io.github.whoissaaif.impostor.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,13 +57,21 @@ fun GitHubMark(
     // The same square as every other icon button in the app: paper fill, one
     // keyline, the hard offset shadow drawn by the surface behind it.
     val shape = MaterialTheme.shapes.extraSmall
+    val interaction = remember { MutableInteractionSource() }
+    val travel = pressTravel(interaction, Arcade.ShadowOffsetSmall)
     Box(
         modifier = modifier
             .size(size)
+            .offset(x = travel, y = travel)
             .clip(shape)
             .background(ArcadePaper)
             .border(Arcade.Keyline, ArcadeInk, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = "Impostor on GitHub" },
         contentAlignment = Alignment.Center,
     ) {

@@ -1,14 +1,19 @@
 package io.github.whoissaaif.impostor.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -98,9 +104,28 @@ fun HoldToReveal(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(Arcade.Gap),
     ) {
+        // The card turns over rather than cutting. Paper being moved, not pixels
+        // dissolving: the whole card rotates about its own vertical axis, and
+        // the face is swapped at the halfway point where it is edge-on and
+        // nothing of either side is legible.
+        //
+        // This is also what keeps the swap honest. Only one face is ever
+        // composed, so a covered card still has no word in it for a screen
+        // reader to find; the content's own layer is counter-rotated so it is
+        // not drawn as a mirror image.
+        val turn by animateFloatAsState(
+            targetValue = if (visible) 180f else 0f,
+            animationSpec = tween(durationMillis = Arcade.TurnMillis, easing = LinearEasing),
+            label = "cardTurn",
+        )
+
         Box(
             Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    rotationY = turn
+                    cameraDistance = 14f * this.density
+                }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
@@ -114,7 +139,11 @@ fun HoldToReveal(
                     )
                 },
         ) {
-            if (visible) content() else FaceDownCard()
+            if (turn < 90f) {
+                FaceDownCard()
+            } else {
+                Box(Modifier.graphicsLayer { rotationY = 180f }) { content() }
+            }
         }
 
         // The gesture cannot be the only way in: a press-and-hold is invisible
@@ -179,14 +208,22 @@ private fun FaceDownCard() {
 @Composable
 private fun ArcadePill(text: String, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.small
+    val interaction = remember { MutableInteractionSource() }
+    val travel = pressTravel(interaction, Arcade.ShadowOffsetSmall)
     Box(Modifier.padding(end = Arcade.ShadowOffsetSmall, bottom = Arcade.ShadowOffsetSmall)) {
         Box(
             Modifier
-                .offsetShadow(shape, Arcade.ShadowOffsetSmall)
+                .offset(x = travel, y = travel)
+                .offsetShadow(shape, Arcade.ShadowOffsetSmall - travel)
                 .clip(shape)
                 .background(ArcadePaper)
                 .border(Arcade.Keyline, ArcadeInk, shape)
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Text(

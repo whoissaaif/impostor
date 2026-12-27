@@ -1,9 +1,12 @@
 package io.github.whoissaaif.impostor.ui.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,13 +62,25 @@ fun ArcadeSquareButton(
     label: String? = null,
 ) {
     val shape = MaterialTheme.shapes.extraSmall
+    val interaction = remember { MutableInteractionSource() }
+    // This square carries no shadow — the web's does not either — so there is
+    // nothing to collapse and the travel is the smaller one: a 40dp control
+    // moving its full 4dp reads as sliding rather than as being pressed.
+    val travel = pressTravel(interaction, Arcade.ShadowOffsetSmall, enabled = enabled)
     Box(
         modifier = modifier
             .size(40.dp)
+            .offset(x = travel, y = travel)
             .clip(shape)
             .background(if (enabled) ArcadePaper else ArcadeSpent)
             .border(Arcade.Keyline, ArcadeInk, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { label?.let { contentDescription = it } },
         contentAlignment = Alignment.Center,
     ) {
@@ -134,6 +150,7 @@ fun ArcadeSwitch(
 ) {
     val knobTravel by animateDpAsState(
         targetValue = if (checked) 24.dp else 0.dp,
+        animationSpec = tween(durationMillis = Arcade.TurnMillis, easing = LinearEasing),
         label = "arcadeSwitchKnob",
     )
     val shape = RoundedCornerShape(6.dp)
@@ -143,7 +160,11 @@ fun ArcadeSwitch(
             .clip(shape)
             .background(if (checked) ArcadeAccent else ArcadeSpent)
             .border(Arcade.Keyline, ArcadeInk, shape)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) },
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+            ) { onCheckedChange(!checked) },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
@@ -170,7 +191,13 @@ fun ArcadeToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            // No ripple here either: the knob sliding across is the feedback,
+            // and it is the same gesture whether the row or the switch is hit.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+            ) { onCheckedChange(!checked) }
             .defaultMinSize(minHeight = Arcade.Touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -195,14 +222,22 @@ fun ArcadeSelectChip(
 ) {
     val shape = MaterialTheme.shapes.small
     val lift = if (selected) Arcade.ShadowOffsetSmall else 0.dp
+    val interaction = remember { MutableInteractionSource() }
+    val travel = pressTravel(interaction, Arcade.ShadowOffsetSmall)
     Box(modifier = modifier.padding(end = lift, bottom = lift)) {
         Box(
             Modifier
-                .offsetShadow(shape, lift)
+                .offset(x = travel, y = travel)
+                .offsetShadow(shape, (lift - travel).coerceAtLeast(0.dp))
                 .clip(shape)
                 .background(if (selected) ArcadeAccent else ArcadePaper)
                 .border(Arcade.Keyline, ArcadeInk, shape)
-                .clickable(role = Role.Checkbox, onClick = onClick)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Checkbox,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Text(

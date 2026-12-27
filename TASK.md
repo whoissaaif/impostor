@@ -274,7 +274,7 @@ to settle on the spot and are already in; the rest are open.
 | 19 | Raise the player cap from 10 to 20 | `todo` |
 | 20 | Hold to reveal, so a mis-tap exposes nothing | `done` |
 | 21 | Haptics | `done` |
-| 22 | Animations | `todo` |
+| 22 | Animations | `done` (Android) |
 
 Items 12, 13 and 14 are **one artifact, not three**. They are all asking the
 same question — what this app should look like — and answering them separately
@@ -565,38 +565,86 @@ Nothing was added to ordinary button presses. Compose's own press animation is
 already the feedback there, and a game that buzzes at every tap is one people
 switch the feedback off for — which would cost the five that matter.
 
-## 22. Animations — `todo`
+## 22. Animations — `done` on Android, open on the web
 
-Nothing in the app moves. Screens cut, cards appear, the scoreboard jumps.
+Android moves now. The web still has only the press it already had, and the
+architectural question the item raised is recorded below rather than answered.
 
-The design language already says what the motion should be, which makes this
-less open than it looks. Shadow carries state — present means actionable, gone
-means spent — so the obvious press is **physical**: on touch the surface slides
-down-right by its own shadow offset and the shadow shrinks to nothing, as
-though the card were pressed flat against the page. Releasing lifts it. That is
-one animation, it applies to every button and card in the app, and it comes
-straight out of a rule that is already written down.
+**The press, in one function.** `pressTravel` returns how far a surface has sunk
+under a finger, and every button, card, chip, icon square and the GitHub mark
+calls it. It came straight out of a rule that was already written down — shadow
+present means actionable — so the press is the face sliding down-right by exactly
+its own shadow offset while the shadow shrinks to nothing. It was already on
+`ArcadeButton`; the work was taking it off that one button and giving it to
+everything, so nobody re-derives it and nothing presses differently.
 
-Others worth having: the card turning in item 20, a pip leaving the parity
-meter on an elimination, the lap clock in its last ten seconds, and the score
-counting up rather than snapping.
+That also removed the last Material ripples. `ArcadeSquareButton`, the select
+chips, the switch, its row and the GitHub mark were all still rippling, which was
+the one place in the app speaking a different design language — a soft expanding
+circle on a screen-printed card. The movement is the feedback everywhere now.
 
-What it must not be: fades and soft easing. The look is screen-printed — flat
-fills, hard edges, no blur — and a cross-fade contradicts it. Think of paper
-being moved, not pixels being dissolved.
+**The card turning over.** The reveal from item 20 rotates about its vertical
+axis and swaps faces at ninety degrees, where the card is edge-on and nothing of
+either side is legible. Worth noting *why* that shape fell out so neatly: item 20
+already composed one face or the other rather than stacking them, for the
+accessibility reason. The flip needed exactly the same thing, so the two
+requirements turned out to want one implementation.
 
-Two constraints:
+**A pip leaving the parity meter.** This one needed an argument rather than
+state. Each screen composes its own meter from the counts as they are *now*, so
+nothing inside `ParityPips` can remember what the previous screen showed — a
+`remember` there starts at the new value and never animates. The elimination
+screen passes `justOut`, and the pip is drawn with the rest and then shrinks out
+of the row. Scale, not alpha: a square of flat ink shrinking to a point reads as
+a counter being taken off the table, where a fade would contradict the whole
+look.
 
-- **Respect reduced motion.** Android's "Remove animations" and the web's
-  `prefers-reduced-motion` both have to turn this off, not shorten it.
-- **The web build cannot animate as it stands, and this is the real work.**
-  The view layer is one `render()` that replaces `innerHTML` wholesale, so
-  every node is destroyed and recreated on each state change and no CSS
-  transition ever gets to run. Animating the web means either keying and
-  reusing nodes instead of rebuilding them, or accepting motion only on things
-  that survive a render — a decision about the architecture, not about CSS.
-  Android has no such problem, so it is worth doing there first and deciding
-  afterwards whether the web follows.
+(Aliased to `PlayerRole` in the kit, because `Role` in that file already means
+the semantics role every button carries.)
+
+**The clock's last ten seconds.** One thump on the number per second rather than
+a pulse of its own — the clock already ticks in whole seconds, so the motion
+marks something real. Out and back in two tweens, which is what leaves the number
+exactly where it was when animations are off rather than a frame out.
+
+**The score counting up.** From what the board read before this round to what it
+reads now, so the motion says *how much* changed and not merely that something
+did. One trap found while wiring it: the scoreboard is keyed by player **name**
+and the awards by player **id**, so two players sharing a name share a scoreboard
+line and their awards have to be added up, not picked from. Taking the first
+match would have counted one of them twice over the round.
+
+### Reduced motion needed no code, which is worth knowing
+
+The item said Android's "Remove animations" has to turn this off rather than
+shorten it. It already does, for free: Compose watches
+`Settings.Global.ANIMATOR_DURATION_SCALE` and feeds it to its animations as a
+`MotionDurationScale`, and a scale of zero makes them **arrive** rather than
+hurry. Infinite transitions suspend outright instead of spinning, which is the
+case a naive "divide the duration" would get wrong.
+
+So the rule for anyone adding motion here is narrow and worth stating: **animate
+with the animation APIs and never hand-roll one from `withFrameNanos`**, which is
+the one way to build something the setting cannot switch off.
+
+### The web, still open
+
+The item's diagnosis was right and nothing has changed it: `render()` replaces
+`innerHTML` wholesale, so every node is destroyed on each state change and no CSS
+transition gets to run. The press and the switch knob are the exceptions, because
+`:active` and `::after` are resolved by the browser within one render.
+
+Item 20 is an accidental proof of the cheaper of the two options. Its flip had to
+avoid `render()` for an unrelated reason — a re-render tears the element out from
+under the finger holding it — so it writes `data-face` to a node that survives.
+That node *could* carry a transition. Which is to say: "motion only on things that
+survive a render" is already demonstrated, and keying the whole view layer is
+still a separate decision about the architecture rather than about CSS.
+
+Deliberately not animated on either build: screen changes. A round is a sequence
+of screens handed between people, and sliding one over another would imply a
+spatial relationship between "pick a card" and "say one word each" that does not
+exist.
 
 ---
 

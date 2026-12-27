@@ -29,6 +29,7 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeButton
 import io.github.whoissaaif.impostor.ui.components.ArcadeChip
 import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
+import io.github.whoissaaif.impostor.ui.components.rememberCountUp
 import io.github.whoissaaif.impostor.ui.components.ArcadeTextField
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
@@ -180,6 +181,14 @@ fun ResultScreen(vm: GameViewModel, state: RoundState, phase: Phase.Over) {
             ArcadeSectionLabel("Scoreboard")
             ArcadeSurface(color = ArcadeSuccess) {
                 ranked.forEachIndexed { place, (name, points) ->
+                    // Counts up from what the board read before this round.
+                    // Scores are kept by name, which is also how they are
+                    // stored, so two players sharing one share a line here too
+                    // — and their awards have to be added up, not picked from.
+                    val gained = state.players
+                        .filter { it.name == name }
+                        .sumOf { vm.lastAward[it.id] ?: 0 }
+                    val shown = rememberCountUp(target = points, from = points - gained)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -194,7 +203,7 @@ fun ResultScreen(vm: GameViewModel, state: RoundState, phase: Phase.Over) {
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.weight(1f),
                         )
-                        Text(points.toString(), style = MaterialTheme.typography.headlineSmall)
+                        Text(shown.toString(), style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }

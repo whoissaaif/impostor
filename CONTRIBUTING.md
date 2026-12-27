@@ -219,6 +219,38 @@ Flat, bold, graphic.
 - All text on coloured fills is black. Touch targets ≥ 44dp.
 - No gradients, no blurred elevation, no emoji.
 
+### Motion
+
+Paper being moved, not pixels being dissolved. **The app fades nothing**: a
+cross-fade contradicts flat fills and hard edges, and there is nothing in the
+language to dissolve. Durations live beside the other measurements in the
+`Arcade` object.
+
+- **The press is `pressTravel`, and everything calls it.** The face slides
+  down-right by exactly its own shadow offset while the shadow shrinks to
+  nothing — a card pressed flat against the page. It falls out of the rule above:
+  shadow present means actionable. Buttons, cards, chips, icon squares and the
+  GitHub mark all press identically because they all ask the same function how
+  far to move.
+- **There are no ripples.** Every `clickable` in the app passes
+  `indication = null`; the movement is the feedback. A soft expanding circle is
+  the one thing in Material that cannot be made to look screen-printed.
+- **"Remove animations" is already handled, and must stay that way.** Compose
+  watches `Settings.Global.ANIMATOR_DURATION_SCALE` and feeds it to its
+  animations as a `MotionDurationScale`; a scale of zero makes them *arrive*
+  rather than hurry, and infinite transitions suspend rather than spin. So:
+  animate with the animation APIs, and never hand-roll one from `withFrameNanos`
+  — that is the one way to build something the setting cannot switch off.
+- **Screen changes are not animated**, on either build. A round is a sequence of
+  screens handed between people; sliding one over another would imply a spatial
+  relationship between "pick a card" and "say one word each" that does not exist.
+- **The web has only the press.** `render()` replaces `innerHTML` wholesale, so
+  every node is destroyed on each state change and a CSS transition never gets to
+  run. `:active` and the switch knob survive because the browser resolves them
+  within one render, and so does the reveal card's flip state, which is written to
+  the DOM in place. Anything more needs the view layer to key and reuse nodes —
+  a decision about the architecture, not about CSS.
+
 ## The app icon
 
 The mark is a dealt card carrying the impostor's dot: paper card, 2.5dp-scale

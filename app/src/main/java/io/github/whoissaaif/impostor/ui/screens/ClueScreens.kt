@@ -1,5 +1,8 @@
 package io.github.whoissaaif.impostor.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,8 +14,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.whoissaaif.impostor.game.Phase
@@ -61,6 +66,19 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
         }
     }
 
+    // The last ten seconds. One thump per second, on the number itself, rather
+    // than a pulse that runs continuously: the clock is already ticking in
+    // whole seconds, so the motion marks something real instead of inventing a
+    // rhythm of its own. Out and back in two tweens, so "Remove animations"
+    // leaves the number exactly where it was rather than a frame out.
+    val thump = remember { Animatable(1f) }
+    LaunchedEffect(seconds) {
+        if (seconds in 1..10) {
+            thump.animateTo(1.07f, tween(Arcade.ThumpMillis, easing = LinearEasing))
+            thump.animateTo(1f, tween(Arcade.ThumpMillis, easing = LinearEasing))
+        }
+    }
+
     ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ArcadeSectionLabel(
@@ -97,7 +115,12 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
                 formatClock(seconds),
                 style = MaterialTheme.typography.displayMedium,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = thump.value
+                        scaleY = thump.value
+                    },
             )
         }
 
