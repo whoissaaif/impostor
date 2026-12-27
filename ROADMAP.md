@@ -106,10 +106,16 @@ game that fails in a basement with no signal is a party game that gets dropped.
 Adding a manifest and precaching the handful of static assets would make it
 installable to the home screen and fully offline. *Low effort, high value.*
 
-**Sound and haptics on the reveal.** The Arcade design called for a sting on the
-reveal and it was never wired up. A short vibration when a card flips, and a
-different one for the impostor card, is most of the theatre for very little code.
-*Low effort, moderate value.*
+**Sound on the reveal.** The Arcade design called for a sting on the reveal and
+it was never wired up. Haptics are now in — the card turning, the lap clock
+running out, a ballot cast, the verdict — but there is still no sound at all.
+
+This entry used to suggest "a different vibration for the impostor card". It must
+not be built: a buzz is audible across a quiet table, so a weight that varies by
+role announces the role to the room. The reveal is deliberately the same tap
+either way, and [CONTRIBUTING.md](CONTRIBUTING.md) says why. The same objection
+applies to a different *sound* per role, which is the form the idea will take
+next. *Low effort, moderate value, one trap in it.*
 
 **Expand the test net on the Android UI.** There are 71 unit tests on the rules,
 the storage repair and the version comparison, and essentially none on the
@@ -207,5 +213,6 @@ that is already measured and contained.
 1. **Offline and installable web** — small, and fixes a genuine failure mode.
    Now the clearest remaining gap: the Android app can be installed and updates
    itself, while the web build still needs a connection every time.
-2. **Sound and haptics on the reveal** — cheap theatre, already designed for.
+2. **Sound on the reveal** — cheap theatre, already designed for, and the one
+   half of it still missing now that haptics are in.
 3. Everything else, by taste.

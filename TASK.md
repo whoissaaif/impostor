@@ -273,7 +273,7 @@ to settle on the spot and are already in; the rest are open.
 | 18 | The back gesture leaves the app instead of going back | `done` |
 | 19 | Raise the player cap from 10 to 20 | `todo` |
 | 20 | Hold to reveal, so a mis-tap exposes nothing | `done` |
-| 21 | Haptics | `todo` |
+| 21 | Haptics | `done` |
 | 22 | Animations | `todo` |
 
 Items 12, 13 and 14 are **one artifact, not three**. They are all asking the
@@ -524,33 +524,46 @@ coverage. It now reads the word out of the DOM.
 Item 18 is what makes a mis-tap *fully* recoverable, as predicted: open the
 wrong card, hold nothing, back out, and it is still unread.
 
-## 21. Haptics — `todo`
+## 21. Haptics — `done`
 
-The app is silent and still. Every confirmation it gives is visual, on a device
-being handed round a table in a noisy room, often not being looked at by the
-person holding it.
+Five taps, on Android only, all through `LocalHapticFeedback`. They live in one
+`TableHaptics` class rather than being sprinkled through the screens, so the
+whole vocabulary can be read in one place and kept small.
 
-Where it is worth something rather than noise:
+| Moment | Why it earns a tap |
+|---|---|
+| A card turning face up | The one moment the game turns on |
+| A card dropping back | So a thumb knows the cover is down without looking |
+| The lap clock reaching zero | The one event nobody is watching for |
+| A ballot cast | It cannot be taken back, and nothing afterwards confirms it |
+| The verdict | The device has just been put down for the table to read |
 
-- **The reveal.** The one moment the game turns on. A different weight for
-  innocent and impostor would be wrong — it would leak the role to anyone
-  within earshot of the buzz — so it must be the *same* tap either way.
-- **The flip in item 20**, if that lands: a tick as the card turns over and
-  again as it drops back, so a thumb knows the cover is down without looking.
-- **The lap clock running out**, which is the one event nobody is watching for.
-- **A ballot cast**, and the elimination reveal.
+**The reveal and the flip turned out to be the same event**, now that item 20
+lands first. The item listed them separately — a weighty one for the reveal and
+a tick for the flip — and with a card that shows itself only while held there is
+only one moment to mark. It gets the firmer of the two on the way up and the
+lighter on the way down.
 
-Two things to get right:
+**The same tap for both roles is structural, not a rule.** The item was right
+that a different weight for an impostor would leak the role to anyone within
+earshot of the buzz. What makes it safe is that `HoldToReveal` never learns what
+is under the cover, so there is nothing there to branch on even by accident —
+which matters more than the convention, because this is exactly the sort of leak
+a later "nice touch" would reintroduce. The roadmap *already* suggested "a
+different one for the impostor card"; that entry has been rewritten to say why
+not, since sound is the next form the same idea will take.
 
-- **Use `LocalHapticFeedback`, not `Vibrator`.** The platform view API needs no
-  permission; `android.permission.VIBRATE` would be a third permission on an
-  app that held none until last week and took two only under protest. It also
-  respects the system's own touch-feedback setting for free, which a raw
-  vibrator call does not.
-- **The web gets nothing, and that is fine.** `navigator.vibrate` is absent on
-  iOS entirely and unreliable elsewhere. Worth stating here so the next person
-  does not read the gap as an oversight: the two builds mirror the *rules*, not
-  the hardware.
+Both of the item's two constraints held as written:
+
+- **`LocalHapticFeedback`, not `Vibrator`.** No third permission, and the system
+  touch-feedback setting is honoured for free — anybody who has turned haptics
+  off system-wide gets silence without the app asking about it.
+- **The web gets nothing, deliberately.** `navigator.vibrate` is absent on iOS
+  and unreliable elsewhere. The two builds mirror the rules, not the hardware.
+
+Nothing was added to ordinary button presses. Compose's own press animation is
+already the feedback there, and a game that buzzes at every tap is one people
+switch the feedback off for — which would cost the five that matter.
 
 ## 22. Animations — `todo`
 

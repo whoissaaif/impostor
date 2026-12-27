@@ -158,6 +158,20 @@ These were chosen deliberately. Several are non-obvious and easy to "fix" wrongl
 - **"Got it — pass it on" is dead until the card has been read once.** With a
   face-down card somebody can otherwise confirm without ever looking, which marks
   that player seen and silently skips them for the round.
+- **The reveal taps the same way whichever role is drawn.** A buzz carries
+  across a quiet table, so a weight that varied by role would announce the role
+  to everyone within earshot. `HoldToReveal` does not know what is under the
+  cover, so there is nothing there to branch on — the guarantee is structural
+  rather than a rule somebody has to remember. The same objection will apply to
+  sound when it arrives.
+- **Haptics go through `LocalHapticFeedback`, never `Vibrator`.** The platform
+  view API needs no permission — the app has two and took both under protest —
+  and it honours the system touch-feedback setting for free, which a raw
+  vibrator call ignores. The whole vocabulary is five taps in `TableHaptics`
+  and should stay about that size: a game that buzzes at everything is one
+  people switch the feedback off for. The web build has none, because
+  `navigator.vibrate` is absent on iOS and unreliable elsewhere; the two builds
+  mirror the rules, not the hardware.
 - **The hold cannot be the only way in.** A press-and-hold is invisible to
   TalkBack and unreachable with a switch or with limited dexterity, so both
   builds carry a real focusable control beside it. It is opt-in per card and

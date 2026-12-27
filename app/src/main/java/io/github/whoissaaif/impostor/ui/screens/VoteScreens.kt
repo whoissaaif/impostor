@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeChip
 import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
 import io.github.whoissaaif.impostor.ui.components.ParityPips
+import io.github.whoissaaif.impostor.ui.components.rememberTableHaptics
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
@@ -45,6 +47,7 @@ fun VoteScreen(vm: GameViewModel, state: RoundState, phase: Phase.Vote) {
     val voter = vm.currentVoter
     var handedOver by remember(voter?.id) { mutableStateOf(false) }
     val castSoFar = phase.ballots.size
+    val tap = rememberTableHaptics()
 
     ArcadeScreen(home = vm::askToLeave) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,7 +101,13 @@ fun VoteScreen(vm: GameViewModel, state: RoundState, phase: Phase.Vote) {
             RoundEngine.eligibleSuspects(state, voter.id).forEach { suspect ->
                 ArcadeSurface(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { vm.castBallot(suspect.id) },
+                    onClick = {
+                        // A ballot cannot be taken back, and the next screen is
+                        // the next voter's hand-over card rather than anything
+                        // that confirms what was chosen.
+                        tap.ballotCast()
+                        vm.castBallot(suspect.id)
+                    },
                 ) {
                     Text(suspect.name, style = MaterialTheme.typography.headlineSmall)
                 }
@@ -167,6 +176,12 @@ fun EliminationScreen(vm: GameViewModel, state: RoundState, phase: Phase.Elimina
     val out = state.player(phase.playerId)
     val votes = phase.tally[phase.playerId] ?: 0
     val slack = state.wrongVotesRemaining
+
+    // The verdict lands on a device that has just been put down in the middle
+    // of the table for everyone to read, so the tap is for the table rather
+    // than for whoever last touched it.
+    val tap = rememberTableHaptics()
+    LaunchedEffect(phase) { tap.verdict() }
 
     ArcadeScreen(home = vm::askToLeave) {
         ArcadeSectionLabel("Vote ${state.votesHeld} \u00b7 $votes votes")

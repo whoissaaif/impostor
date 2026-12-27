@@ -23,6 +23,7 @@ import io.github.whoissaaif.impostor.ui.components.ArcadeChip
 import io.github.whoissaaif.impostor.ui.components.ArcadeSectionLabel
 import io.github.whoissaaif.impostor.ui.components.ArcadeSurface
 import io.github.whoissaaif.impostor.ui.components.ParityPips
+import io.github.whoissaaif.impostor.ui.components.rememberTableHaptics
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
@@ -48,8 +49,16 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
 
     // The timer is what ends a lap, so running out has to actually end it.
     // Guarded on the phase so a recomposition after the move cannot fire twice.
+    //
+    // The tap goes with it. This is the one event in the game nobody is watching
+    // for: the device is being passed round or face down on the table, and the
+    // lap ending is the app's decision rather than anybody's.
+    val tap = rememberTableHaptics()
     LaunchedEffect(seconds, phase) {
-        if (seconds == 0 && state.phase == phase) vm.endLap()
+        if (seconds == 0 && state.phase == phase) {
+            tap.timeUp()
+            vm.endLap()
+        }
     }
 
     ArcadeScreen(home = vm::askToLeave) {

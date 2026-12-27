@@ -68,6 +68,7 @@ fun HoldToReveal(
     var held by remember { mutableStateOf(false) }
     var kept by remember { mutableStateOf(false) }
     val visible = held || kept
+    val tap = rememberTableHaptics()
 
     // Every way a finger can stop being on the card ends in one of these two.
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -77,8 +78,20 @@ fun HoldToReveal(
             kept = false
         }
     }
+    // A tap as the card turns and a lighter one as it drops back, so a thumb
+    // knows where the cover is without looking. `turned` is what keeps the
+    // effect's first run — which happens on arrival, with the card face down and
+    // nothing yet turned over — from buzzing for a card merely being dealt.
+    var turned by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
-        if (visible) onFirstLook()
+        when {
+            visible -> {
+                turned = true
+                onFirstLook()
+                tap.cardTurned()
+            }
+            turned -> tap.cardCovered()
+        }
     }
 
     Column(
