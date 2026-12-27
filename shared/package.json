@@ -1,0 +1,17 @@
+{
+  "name": "@impostor/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The rulebook, the per-player projection and the wire protocol. Imported by the site and by the room; owns neither a DOM nor a clock.",
+  "exports": {
+    "./game/*": "./src/game/*.ts",
+    "./view": "./src/view.ts",
+    "./protocol": "./src/protocol.ts",
+    "./codes": "./src/codes.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  }
+}

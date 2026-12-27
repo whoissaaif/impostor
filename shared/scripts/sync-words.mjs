@@ -1,5 +1,5 @@
 /**
- * Generates src/game/words.generated.ts from the Kotlin word packs.
+ * Generates shared/src/game/words.generated.ts from the Kotlin word packs.
  *
  * The Kotlin file is the single source of truth. Hand-copying a hundred and
  * fifty word and hint sets into a second language is exactly the kind of
@@ -9,7 +9,7 @@
  * Categories a table writes itself do not come through here: they are not
  * content we ship, so they live in storage on each platform instead.
  *
- *   node scripts/sync-words.mjs
+ *   npm run sync-words        (from the repository root)
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

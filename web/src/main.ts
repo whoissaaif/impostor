@@ -6,7 +6,7 @@ import {
   MIN_LAPS,
   MIN_PLAYERS,
   validate,
-} from './game/model';
+} from '@impostor/shared/game/model';
 import {
   awardPoints,
   castBallot,
@@ -19,9 +19,11 @@ import {
   startTieBreakLap,
   submitGuess,
   voteComplete,
-} from './game/engine';
-import { alive, type Phase, type RoundState } from './game/round';
-import { categories, draw, pool } from './game/wordPacks';
+} from '@impostor/shared/game/engine';
+import { alive, type RoundState } from '@impostor/shared/game/round';
+import type { PlayerView, PublicPhase, TableEntry, TableView } from '@impostor/shared/protocol';
+import { tableView, view } from '@impostor/shared/view';
+import { categories, draw, pool } from '@impostor/shared/game/wordPacks';
 import {
   allCategoryIds,
   blankPack,
@@ -31,7 +33,7 @@ import {
   validate as validatePack,
   withId,
   type WordPack,
-} from './game/customPacks';
+} from '@impostor/shared/game/customPacks';
 import {
   defaultRoster,
   defaultRules,
@@ -114,15 +116,40 @@ function secondsLeft(round: RoundState | null): number | null {
 
 // ----------------------------------------------------------------- drawing
 
-function currentVoter(round: RoundState) {
+/**
+ * Whose ballot the device is holding.
+ *
+ * Local-only by nature: online, every living player votes at once and there is
+ * no queue. It still reads from the round rather than from a view, because
+ * which ballots are outstanding is exactly what a view refuses to say.
+ */
+function currentVoter(round: RoundState): TableEntry | null {
   if (round.phase.kind !== 'vote') return null;
   const ballots = round.phase.ballots;
-  return alive(round).find((p) => !ballots.has(p.id)) ?? null;
+  const next = alive(round).find((p) => !ballots.has(p.id));
+  return next ? (tableView(round).table.find((e) => e.id === next.id) ?? null) : null;
 }
 
 function render(): void {
   const round = session.round;
   const seconds = secondsLeft(round);
+
+  /**
+   * The round, projected.
+   *
+   * Every screen below is driven by a view rather than by `RoundState`, even
+   * though this build holds the round in the same process and could hand it
+   * over whole. That is the point: one render path serves the passed device and
+   * an online client, so the two cannot drift, and the local game exercises the
+   * projection every time it is played. `view.ts` is the only place that decides
+   * what a player may know.
+   */
+  const table: TableView | null = round === null ? null : tableView(round, { secondsLeft: seconds });
+  /** The open card's own view. Only the reveal addresses one player. */
+  const mine: PlayerView | null =
+    round === null || session.openCardId === null
+      ? null
+      : view(round, session.openCardId, { secondsLeft: seconds });
 
   let html: string;
   if (round === null) {
@@ -143,35 +170,37 @@ function render(): void {
     // The home prompt replaces the round's screen rather than sitting over it:
     // a table mid-reveal should be in no doubt that the round is about to end.
     html = leaveScreen(session);
+  } else if (table === null) {
+    throw new Error('A round without a view');
   } else {
-    const phase: Phase = round.phase;
+    const phase: PublicPhase = table.phase;
     switch (phase.kind) {
       case 'reveal':
         html =
-          session.openCardId === null
-            ? cardGridScreen(session, round, phase)
-            : revealCardScreen(session, round, session.openCardId);
+          mine === null
+            ? cardGridScreen(session, table, phase)
+            : revealCardScreen(session, mine);
         break;
       case 'clue':
-        html = clueScreen(round, phase, seconds ?? 0);
+        html = clueScreen(table, phase);
         break;
       case 'discussion':
-        html = discussionScreen(round, seconds);
+        html = discussionScreen(table);
         break;
       case 'vote':
-        html = voteScreen(session, round, phase, currentVoter(round));
+        html = voteScreen(session, table, phase, currentVoter(round));
         break;
       case 'tieVoided':
-        html = tieScreen(round, phase);
+        html = tieScreen(table, phase);
         break;
       case 'elimination':
-        html = eliminationScreen(round, phase);
+        html = eliminationScreen(table, phase);
         break;
       case 'finalGuess':
-        html = finalGuessScreen(round);
+        html = finalGuessScreen(table);
         break;
       case 'over':
-        html = resultScreen(session, round, phase);
+        html = resultScreen(session, table, phase);
         break;
       default: {
         // Exhaustiveness: a new phase without a screen is a compile error.

@@ -5,30 +5,29 @@ import {
   MIN_LAPS,
   MIN_PLAYERS,
   validate,
-} from './game/model';
-import { eligibleSuspects } from './game/engine';
+} from '@impostor/shared/game/model';
+import type {
+  PlayerView,
+  PublicPhase,
+  TableEntry,
+  TableView,
+} from '@impostor/shared/protocol';
 import {
-  alive,
-  aliveImpostors,
-  aliveInnocents,
-  allImpostorsCaught,
-  impostorsAtParity,
-  partnersFor,
-  player,
-  speakingOrder,
-  wordFor,
-  wrongVotesRemaining,
-  type Phase,
-  type RoundState,
-} from './game/round';
-import { categories } from './game/wordPacks';
+  aliveSeats,
+  allImpostorsCaughtIn,
+  impostorsAtParityIn,
+  seat,
+  speakingOrderOf,
+  suspectsFor,
+} from '@impostor/shared/view';
+import { categories } from '@impostor/shared/game/wordPacks';
 import {
   HINTS_PER_WORD,
   MAX_WORDS,
   MIN_WORDS,
   validate as validatePack,
   type WordPack,
-} from './game/customPacks';
+} from '@impostor/shared/game/customPacks';
 import {
   defaultRules,
   hasBeenPlayed,
@@ -561,11 +560,16 @@ export function categoryEditorScreen(s: Session, draft: WordPack): string {
 
 // ------------------------------------------------------------------ reveal
 
-export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, { kind: 'reveal' }>): string {
-  const left = r.players.length - phase.seenPlayerIds.size;
-  const cards = r.players
+export function cardGridScreen(
+  s: Session,
+  v: TableView,
+  phase: Extract<PublicPhase, { kind: 'reveal' }>,
+): string {
+  const done = new Set(phase.seenPlayerIds);
+  const left = v.table.length - done.size;
+  const cards = v.table
     .map((p) => {
-      const seen = phase.seenPlayerIds.has(p.id);
+      const seen = done.has(p.id);
       return `<button class="card pick ${seen ? 'spent' : ''}" ${act('open', p.id)} ${seen ? 'disabled' : ''}>
         <span class="card-title">${esc(p.name)}</span>
         <span class="label">${seen ? 'Seen' : 'Tap to see'}</span>
@@ -576,7 +580,7 @@ export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, 
     ${homeButton('Leave this round', 'leave-ask')}
     <div class="row between"><h2>Pick your card</h2>${chip(`Round ${roundNumberOf(s)}`, 'accent')}</div>
     <p class="lede">${
-      left === r.players.length
+      left === v.table.length
         ? 'Tap your own name, read it, then pass the device on.'
         : `${left} still to look.`
     }</p>
@@ -596,11 +600,11 @@ export function cardGridScreen(s: Session, r: RoundState, phase: Extract<Phase, 
  * is coloured by role and the partner list only exists for impostors, so
  * showing any part of it early names the impostor without printing the word.
  */
-export function revealCardScreen(s: Session, r: RoundState, playerId: number): string {
-  const who = player(r, playerId);
-  const word = wordFor(r, playerId);
-  const hint = r.impostorHints.get(playerId);
-  const partners = partnersFor(r, playerId);
+export function revealCardScreen(s: Session, v: PlayerView): string {
+  // Everything this screen shows is `you`, and that is the point: it is the one
+  // screen whose contents differ per player, so it is the one that must be
+  // driven by a projection rather than by the round.
+  const { name, word, hint, partners } = v.you;
 
   // One card with two faces, turned over rather than swapped out: the inner
   // element rotates and each face hides its own back, which is the mechanic a
@@ -648,7 +652,7 @@ export function revealCardScreen(s: Session, r: RoundState, playerId: number): s
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <h2>${esc(who.name)}</h2>
+    <h2>${esc(name)}</h2>
     <div class="flip" data-face="${up ? 'up' : 'down'}" role="button" tabindex="0"
       aria-label="${up ? 'Card, face up' : 'Card, face down'}. Press Enter to turn it over.">
       <div class="flip-inner">
@@ -679,11 +683,11 @@ export function revealCardScreen(s: Session, r: RoundState, playerId: number): s
  * below carries no per-player state — it is the order to go in, not a checklist.
  */
 export function clueScreen(
-  r: RoundState,
-  phase: Extract<Phase, { kind: 'clue' }>,
-  seconds: number,
+  v: TableView,
+  phase: Extract<PublicPhase, { kind: 'clue' }>,
 ): string {
-  const rows = speakingOrder(r)
+  const seconds = v.secondsLeft ?? 0;
+  const rows = speakingOrderOf(v)
     .map(
       (p, i) =>
         `<div><span class="place">${i + 1}.</span><span class="grow">${esc(p.name)}</span></div>`,
@@ -692,7 +696,7 @@ export function clueScreen(
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${r.settings.clueLaps}`}</span>
+    <span class="label">${phase.tieBreak ? 'Tie-break lap' : `Lap ${phase.lap} of ${v.clueLaps}`}</span>
     ${
       phase.tieBreak
         ? `<div class="card danger"><div class="card-title">The vote deadlocked</div>
@@ -706,7 +710,7 @@ export function clueScreen(
     </div>
     <div class="card accent">
       <span class="label">Start with</span>
-      <div class="card-title" style="font-size:1.6rem">${esc(player(r, phase.starterId).name)}</div>
+      <div class="card-title" style="font-size:1.6rem">${esc(seat(v, phase.starterId).name)}</div>
     </div>
     <button class="wide" ${act('end-lap')}>Everyone has spoken</button>
     <p class="lede" style="font-size:.85rem">Ends the lap early. It ends on its own
@@ -716,7 +720,8 @@ export function clueScreen(
 }
 
 /** Free argument, with the optional countdown. */
-export function discussionScreen(r: RoundState, seconds: number | null): string {
+export function discussionScreen(v: TableView): string {
+  const seconds = v.secondsLeft;
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">All words are in</p>
@@ -731,7 +736,7 @@ export function discussionScreen(r: RoundState, seconds: number | null): string 
     }
     <div class="card">
       <div class="card-title">Still in</div>
-      <p>${esc(alive(r).map((p) => p.name).join(' \u00b7 '))}</p>
+      <p>${esc(aliveSeats(v).map((p) => p.name).join(' \u00b7 '))}</p>
     </div>
     <button class="wide" ${act('open-vote')}>Vote now</button>`;
 }
@@ -740,15 +745,15 @@ export function discussionScreen(r: RoundState, seconds: number | null): string 
 
 export function voteScreen(
   s: Session,
-  r: RoundState,
-  phase: Extract<Phase, { kind: 'vote' }>,
-  voter: ReturnType<typeof alive>[number] | null,
+  v: TableView,
+  phase: Extract<PublicPhase, { kind: 'vote' }>,
+  voter: TableEntry | null,
 ): string {
   // The home row is part of the head rather than each branch's own template:
   // this screen returns from three places and all three need it.
   const head = `${homeButton()}
     <div class="row between"><span class="label">Private vote</span>
-    ${chip(`${phase.ballots.size} of ${alive(r).length} in`)}</div>`;
+    ${chip(`${phase.ballotsIn} of ${phase.ballotsNeeded} in`)}</div>`;
 
   if (voter === null) {
     return `${head}
@@ -763,7 +768,7 @@ export function voteScreen(
   //
   // Picking a name does not cast it. A ballot cannot be taken back, and a
   // device being passed about collects stray taps; Next is what casts it.
-  const options = eligibleSuspects(r, voter.id)
+  const options = suspectsFor(v, voter.id)
     .map(
       (p) =>
         `<button class="card pick wide ${s.pickedSuspect === p.id ? 'accent' : ''}"
@@ -778,11 +783,14 @@ export function voteScreen(
     <button class="wide" ${act('ballot')} ${s.pickedSuspect === null ? 'disabled' : ''}>Next</button>`;
 }
 
-export function tieScreen(r: RoundState, phase: Extract<Phase, { kind: 'tieVoided' }>): string {
-  const names = phase.tiedPlayerIds.map((id) => player(r, id).name).join(' \u00b7 ');
+export function tieScreen(
+  v: TableView,
+  phase: Extract<PublicPhase, { kind: 'tieVoided' }>,
+): string {
+  const names = phase.tiedPlayerIds.map((id) => seat(v, id).name).join(' \u00b7 ');
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <p class="label">Vote ${r.votesHeld}</p>
+    <p class="label">Vote ${v.votesHeld}</p>
     <h1>Deadlock</h1>
     <div class="card danger" style="padding:22px">
       <span class="label">Level on</span>
@@ -795,20 +803,27 @@ export function tieScreen(r: RoundState, phase: Extract<Phase, { kind: 'tieVoide
     <button class="wide" ${act('tie-break')}>Start the tie-break lap</button>`;
 }
 
-export function eliminationScreen(r: RoundState, phase: Extract<Phase, { kind: 'elimination' }>): string {
-  const out = player(r, phase.playerId);
-  const slack = wrongVotesRemaining(r);
-  const note = allImpostorsCaught(r)
-    ? r.settings.impostorCount === 1
+export function eliminationScreen(
+  v: TableView,
+  phase: Extract<PublicPhase, { kind: 'elimination' }>,
+): string {
+  const out = seat(v, phase.playerId);
+  const slack = v.wrongVotesRemaining;
+  const caught = allImpostorsCaughtIn(v);
+  const parity = impostorsAtParityIn(v);
+  const note = caught
+    ? v.impostorCount === 1
       ? 'That was the impostor. They get one guess at the word.'
       : 'Every impostor is out. Together they get one guess at the word.'
-    : impostorsAtParity(r)
+    : parity
       ? 'The counts are level. The impostors can no longer be outvoted.'
       : `${slack === 1 ? 'One' : slack} more wrong vote${slack === 1 ? '' : 's'} and the counts go level \u2014 the impostors take it.`;
 
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <p class="label">Vote ${r.votesHeld} &middot; ${phase.tally.get(phase.playerId) ?? 0} votes</p>
+    <p class="label">Vote ${v.votesHeld} &middot; ${
+      phase.tally.find((t) => t.playerId === phase.playerId)?.votes ?? 0
+    } votes</p>
     <h1>Out</h1>
     <div class="card ${phase.wasImpostor ? 'success' : 'danger'}" style="padding:22px">
       <h2>${esc(out.name)}</h2>
@@ -817,18 +832,20 @@ export function eliminationScreen(r: RoundState, phase: Extract<Phase, { kind: '
     </div>
     <div class="card">
       <div class="card-title">Still in</div>
-      ${pips(aliveInnocents(r), aliveImpostors(r))}
+      ${pips(v.aliveInnocents, v.aliveImpostors)}
       <p class="lede">${esc(note)}</p>
     </div>
-    <button class="wide ${impostorsAtParity(r) ? 'danger' : ''}" ${act('resolve')}>
-      ${allImpostorsCaught(r) ? 'Hear their guess' : impostorsAtParity(r) ? 'See the result' : 'Next clue lap'}
+    <button class="wide ${parity ? 'danger' : ''}" ${act('resolve')}>
+      ${caught ? 'Hear their guess' : parity ? 'See the result' : 'Next clue lap'}
     </button>`;
 }
 
 // -------------------------------------------------------------------- end
 
-export function finalGuessScreen(r: RoundState): string {
-  const caught = r.players.filter((p) => p.role === 'IMPOSTOR').map((p) => p.name);
+export function finalGuessScreen(v: TableView): string {
+  // Every impostor is out by now, so every impostor's role has been revealed.
+  // That is what makes this screen expressible from a table view at all.
+  const caught = v.table.filter((p) => p.role === 'IMPOSTOR').map((p) => p.name);
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Caught</p>
@@ -848,9 +865,13 @@ export function finalGuessScreen(r: RoundState): string {
     <button class="wide" ${act('guess')}>Lock it in</button>`;
 }
 
-export function resultScreen(s: Session, r: RoundState, phase: Extract<Phase, { kind: 'over' }>): string {
+export function resultScreen(
+  s: Session,
+  v: TableView,
+  phase: Extract<PublicPhase, { kind: 'over' }>,
+): string {
   const innocentsWon = phase.winner === 'INNOCENTS';
-  const many = r.settings.impostorCount > 1;
+  const many = v.impostorCount > 1;
   const reason = {
     ALL_IMPOSTORS_CAUGHT: many ? 'Caught, and their guess missed.' : 'Caught, and the guess missed.',
     IMPOSTORS_GUESSED_WORD: 'Caught \u2014 then named the word.',
@@ -858,7 +879,7 @@ export function resultScreen(s: Session, r: RoundState, phase: Extract<Phase, { 
     SECOND_TIE: 'The table deadlocked twice and ran out of rope.',
   }[phase.reason];
 
-  const who = r.players
+  const who = v.table
     .map((p) => {
       const gained = s.lastAward[p.id] ?? 0;
       return `<div><span class="grow">${esc(p.name)}</span>
@@ -874,7 +895,7 @@ export function resultScreen(s: Session, r: RoundState, phase: Extract<Phase, { 
     <div class="card ${innocentsWon ? 'success' : 'danger'}" style="padding:22px">
       <div class="card-title">${esc(reason)}</div>
       <span class="label" style="margin-top:8px">The word was</span>
-      <div class="big">${esc(r.secret.word)}</div>
+      <div class="big">${esc(phase.word)}</div>
       ${phase.guess ? `<p style="text-align:center">They guessed &ldquo;${esc(phase.guess)}&rdquo;</p>` : ''}
     </div>
     <p class="label">Who was who</p>

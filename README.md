@@ -87,11 +87,13 @@ Android 11 (API 30).
 ### Web
 
 ```bash
-cd web
-npm install
-npm test        # engine and DOM tests, no browser needed
+npm install     # from the repository root: three npm workspaces
+npm test        # both suites — the rules in shared/, the page in web/
 npm run dev
 ```
+
+`npm ci` inside `web/` will not work: the site depends on the `shared` package,
+so the install has to happen at the root.
 
 GitHub Actions builds `web/` and publishes it to Pages on every push to `main`.
 
@@ -112,16 +114,22 @@ games, the settings — is a `Screen` routed above it, because putting those int
 keylines and hard offset shadows with no blur. A card's shadow carries its state:
 present means actionable, absent means spent.
 
-`web/` is the same game in TypeScript, with no framework: the app is a state
-machine, so one `render(state)` is the whole view layer. Its `game/` directory
-mirrors the Kotlin one file for file, and the sealed `Phase` becomes a
-discriminated union so `switch` stays exhaustive there too. Both test suites
-assert the same rules, which is the only thing that keeps two implementations of
-one rulebook honest.
+`shared/` is the same game in TypeScript, with no framework, and it is a package
+rather than a folder: three npm workspaces, where `shared/` owns the rulebook and
+`web/` is the site. Its `game/` directory mirrors the Kotlin one file for file,
+and the sealed `Phase` becomes a discriminated union so `switch` stays exhaustive
+there too. Both test suites assert the same rules, which is the only thing that
+keeps two implementations of one rulebook honest.
+
+`shared/` also holds `view.ts`, which turns a round into one player's view of it
+— withholding the word from the impostors, every unrevealed role, and the
+ballots. The page renders that projection rather than the round itself, even
+though it has the round in hand. It costs nothing locally and it is the whole
+security boundary for playing online; see [ONLINE.md](ONLINE.md).
 
 Word content is not duplicated. `WordPacks.kt` is the single source of truth and
-`web/scripts/sync-words.mjs` generates the TypeScript copy; CI fails if the two
-drift apart. Categories a table writes itself are the exception: they are not
+`shared/scripts/sync-words.mjs` generates the TypeScript copy; CI fails if the
+two drift apart. Categories a table writes itself are the exception: they are not
 generated, because they are not content we ship. They live in storage and are
 passed into the draw as a parameter, which is what keeps `game/` free of any
 knowledge of where they came from.

@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      # The rulebook and the generated word list live here now, not in web/.
+      - 'shared/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/pages.yml'
       # The word packs live in the Kotlin and are generated into the web build,
       # so a change there has to reach the site too.
@@ -21,10 +25,6 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-defaults:
-  run:
-    working-directory: web
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,19 +34,27 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          # One lockfile at the root covers every workspace.
+          cache-dependency-path: package-lock.json
 
+      # Installs every workspace. Run from the root: `npm ci` inside web/ would
+      # not see the shared package it depends on.
       - run: npm ci
 
       # The generated word list is committed so the build needs no extra step.
       # That only stays honest if CI fails when it drifts from the Kotlin.
+      # Two ways it can fail, and both are wanted: the generator throws on
+      # content that breaks the three-hint rule, and a valid change to the
+      # Kotlin leaves the committed copy different from the regenerated one.
       - name: Check the word packs are in sync with the Kotlin
         run: |
-          node scripts/sync-words.mjs
-          git diff --exit-code -- src/game/words.generated.ts \
-            || { echo "::error::words.generated.ts is stale. Run: node web/scripts/sync-words.mjs"; exit 1; }
+          npm run sync-words
+          git diff --exit-code -- shared/src/game/words.generated.ts \
+            || { echo "::error::words.generated.ts is stale. Run: npm run sync-words"; exit 1; }
 
+      # Both suites: the rules in shared/, the DOM in web/.
       - run: npm test
+
       - run: npm run build
 
       - uses: actions/configure-pages@v5

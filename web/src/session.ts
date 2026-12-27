@@ -7,10 +7,10 @@ import {
   MIN_PLAYERS,
   PLAYERS_PER_IMPOSTOR,
   type GameSettings,
-} from './game/model';
-import type { RoundState } from './game/round';
-import { allCategoryIds, sanitised, type WordPack } from './game/customPacks';
-import { categories } from './game/wordPacks';
+} from '@impostor/shared/game/model';
+import type { RoundState } from '@impostor/shared/game/round';
+import { allCategoryIds, sanitised, type WordPack } from '@impostor/shared/game/customPacks';
+import { categories } from '@impostor/shared/game/wordPacks';
 
 /**
  * The table's house rules: set once, to taste, and shared by every game in this

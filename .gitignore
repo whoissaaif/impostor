@@ -11,6 +11,16 @@ local.properties
 /app/build
 .kotlin/
 
+# npm workspaces: one install at the root, plus a linked folder per workspace.
+# Not scoped to web/ any more — shared/ and worker/ get their own.
+node_modules/
+dist/
+*.local
+
+# `wrangler dev` keeps the local Durable Object's storage here, which is real
+# room state: codes, rosters and member tokens from whatever was last tested.
+.wrangler/
+
 # Release signing: the keystore and its passwords never belong in the repo.
 keystore.properties
 *.jks
