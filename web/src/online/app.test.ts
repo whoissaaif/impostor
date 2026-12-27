@@ -1,0 +1,366 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Intent, RoomView } from '@impostor/shared/protocol';
+
+/**
+ * Drives the real page into a real room, by clicking.
+ *
+ * `play.test.ts` proves the state machine and `screens.test.ts` proves the
+ * markup; neither runs `main.ts`, which is where the two are joined — the event
+ * delegation, the render path, and the handler that has to answer `seen` rather
+ * than the `got-it` it would be natural to invent. Those are exactly the joins
+ * that cannot be wrong in a unit test and easily are here.
+ *
+ * The room is a fake socket rather than a server. What is real is everything
+ * between a tap and an intent.
+ */
+
+const app = () => document.getElementById('app')!;
+const page = () => (app().textContent ?? '').replace(/\s+/g, ' ').trim();
+const all = (act: string) => [...app().querySelectorAll<HTMLElement>(`[data-act="${act}"]`)];
+const live = (act: string) =>
+  all(act).filter((el) => !(el instanceof HTMLButtonElement && el.disabled));
+const has = (act: string) => live(act).length > 0;
+
+function click(act: string): void {
+  const el = live(act)[0];
+  if (!el) throw new Error(`No live "${act}" on screen. Page reads: ${page().slice(0, 240)}`);
+  el.click();
+}
+
+function type(act: string, value: string): void {
+  const field = all(act)[0] as HTMLInputElement | undefined;
+  if (!field) throw new Error(`No "${act}" field. Page reads: ${page().slice(0, 240)}`);
+  field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** The one socket the page opened, standing in for a room. */
+class FakeSocket {
+  static last: FakeSocket | null = null;
+  readonly sent: string[] = [];
+  closed = false;
+  /**
+   * Counts up with every frame, because the client rejects a `rev` it has
+   * already seen — a reconnect can replay one, and a view that went backwards
+   * would show a round that has already moved on. A fake that always said 1
+   * would have every frame after the first quietly dropped, which is how this
+   * counter came to be here.
+   */
+  private rev = 0;
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  /** What the page asked the room to do, as intents. */
+  get intents(): Intent[] {
+    return this.sent.map((raw) => JSON.parse(raw) as Intent);
+  }
+
+  open(): void {
+    this.onopen?.();
+  }
+
+  /** Seats the member, as a real room answers a join. */
+  seat(over: Partial<RoomView> = {}): void {
+    this.say({ t: 'joined', you: 0, token: 'tok', code: 'WXYZ', version: 1 });
+    this.room(over);
+  }
+
+  room(over: Partial<RoomView> = {}): void {
+    this.rev += 1;
+    this.say({ t: 'room', rev: this.rev, v: aRoom(over) });
+  }
+
+  say(frame: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(frame) });
+  }
+}
+
+const aRoom = (over: Partial<RoomView> = {}): RoomView => ({
+  code: 'WXYZ',
+  you: { id: 0, name: 'Aisha', isHost: true, ready: false },
+  members: [
+    { id: 0, name: 'Aisha', connected: true, ready: false, isHost: true },
+    { id: 1, name: 'Ben', connected: true, ready: true, isHost: false },
+  ],
+  rules: {
+    impostorCount: 1,
+    clueLaps: 2,
+    hintsForImpostors: true,
+    impostorsKnowEachOther: false,
+    lapTimerSeconds: 300,
+    discussionTimerSeconds: null,
+    categories: ['animals'],
+  },
+  scores: [],
+  roundNumber: 0,
+  lastResult: null,
+  round: null,
+  problems: ['Needs at least 3 players'],
+  ...over,
+});
+
+/** A dealt round, from this player's side. */
+const aRound = (over: Partial<NonNullable<RoomView['round']>> = {}) =>
+  ({
+    table: [
+      { id: 0, name: 'Aisha', alive: true, connected: true, role: null },
+      { id: 1, name: 'Ben', alive: true, connected: true, role: null },
+      { id: 2, name: 'Carla', alive: true, connected: true, role: null },
+    ],
+    phase: { kind: 'reveal', seenPlayerIds: [] },
+    secondsLeft: 90,
+    roundNumber: 1,
+    clueLaps: 2,
+    impostorCount: 1,
+    votesHeld: 0,
+    aliveInnocents: 2,
+    aliveImpostors: 1,
+    wrongVotesRemaining: 1,
+    you: {
+      id: 0,
+      name: 'Aisha',
+      role: 'INNOCENT',
+      alive: true,
+      word: 'Elephant',
+      hint: null,
+      partners: [],
+    },
+    youHaveVoted: false,
+    ...over,
+  }) as NonNullable<RoomView['round']>;
+
+const sock = (): FakeSocket => {
+  if (FakeSocket.last === null) throw new Error('The page opened no socket');
+  return FakeSocket.last;
+};
+
+beforeEach(async () => {
+  document.body.innerHTML = '<main id="app"></main>';
+  localStorage.clear();
+  FakeSocket.last = null;
+  vi.resetModules();
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ code: 'WXYZ' }) })),
+  );
+  await import('../main');
+});
+
+/** Opens a room and gets seated in its lobby, which most tests start from. */
+async function intoLobby(over: Partial<RoomView> = {}): Promise<void> {
+  click('online');
+  type('who', 'Aisha');
+  click('host');
+  // `host` awaits the room service before it opens a socket.
+  await vi.waitFor(() => sock());
+  sock().open();
+  sock().seat(over);
+}
+
+describe('getting into a room', () => {
+  it('offers the way in from the menu', () => {
+    expect(has('online')).toBe(true);
+    click('online');
+    expect(page()).toContain('Play together');
+    // Nothing is sent until a name exists, so there is no socket yet.
+    expect(FakeSocket.last).toBeNull();
+  });
+
+  it('keeps both ways in shut until there is a name', () => {
+    click('online');
+    expect(has('host')).toBe(false);
+    expect(has('guest')).toBe(false);
+    type('who', 'Aisha');
+    // Enabled in place rather than by a redraw, which would move the caret.
+    expect(has('host')).toBe(true);
+    // Joining still needs a whole code.
+    expect(has('guest')).toBe(false);
+    type('room-code', 'WX');
+    expect(has('guest')).toBe(false);
+    type('room-code', 'WXYZ');
+    expect(has('guest')).toBe(true);
+  });
+
+  it('opens a socket at the room, carrying the name', async () => {
+    await intoLobby();
+    expect(sock().url).toContain('/rooms/WXYZ/socket');
+    expect(sock().intents[0]).toMatchObject({ t: 'join', code: 'WXYZ', name: 'Aisha' });
+  });
+
+  it('shows the lobby the room describes', async () => {
+    await intoLobby();
+    expect(page()).toContain('WXYZ');
+    expect(page()).toContain('Aisha');
+    expect(page()).toContain('Ben');
+    // The engine's own words about why a round cannot start yet.
+    expect(page()).toContain('Needs at least 3 players');
+  });
+
+  it('comes back to the door when the room refuses', async () => {
+    click('online');
+    type('who', 'Ben');
+    type('room-code', 'ZZZZ');
+    click('guest');
+    sock().open();
+    sock().say({ t: 'error', code: 'NO_ROOM' });
+    expect(page()).toContain('Check it');
+    expect(page()).not.toContain('NO_ROOM');
+    expect(has('guest')).toBe(true);
+  });
+});
+
+describe('the lobby', () => {
+  it('sends ready, and follows the room rather than itself', async () => {
+    await intoLobby();
+    click('ready');
+    expect(sock().intents.at(-1)).toEqual({ t: 'ready', ready: true });
+    // Still showing not-ready: the room has not said otherwise.
+    expect(has('ready')).toBe(true);
+    sock().room({ you: { id: 0, name: 'Aisha', isHost: true, ready: true } });
+    expect(page()).toContain('Not ready');
+  });
+
+  it('only shows the host the deal button', async () => {
+    await intoLobby({ problems: [] });
+    expect(has('deal')).toBe(true);
+    sock().room({
+      problems: [],
+      you: { id: 1, name: 'Ben', isHost: false, ready: true },
+    });
+    expect(has('deal')).toBe(false);
+    expect(page()).toContain('Waiting for the host');
+  });
+
+  it('asks before leaving, and can be talked out of it', async () => {
+    await intoLobby();
+    click('leave-ask');
+    expect(page()).toContain('Leave the room?');
+    click('stay');
+    expect(page()).toContain('WXYZ');
+    expect(sock().closed).toBe(false);
+  });
+
+  it('goes back to one phone without holding a seat open', async () => {
+    await intoLobby();
+    click('leave-ask');
+    click('leave');
+    expect(sock().intents.at(-1)).toEqual({ t: 'leave' });
+    click('offline');
+    expect(page()).toContain('Impostor');
+    expect(has('new-game')).toBe(true);
+  });
+});
+
+describe('playing a round online', () => {
+  it('shows this player their own card, and no grid', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: aRound() });
+    // There is nothing to pick up: the only card this device can show is this
+    // player's, so the hand of cards never appears.
+    expect(has('open')).toBe(false);
+    expect(page()).toContain('Aisha');
+  });
+
+  it('will not confirm a card nobody turned over', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: aRound() });
+    expect(has('seen')).toBe(false);
+  });
+
+  it('confirms a card that has been read', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: aRound() });
+    const card = app().querySelector('.flip');
+    expect(card).not.toBeNull();
+    card!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    click('seen');
+    expect(sock().intents.at(-1)).toEqual({ t: 'seen' });
+  });
+
+  it('never offers the table’s own advance buttons', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: aRound({ phase: { kind: 'discussion' }, secondsLeft: 60 }),
+    });
+    // Nothing waits on a person online, so there is no button for somebody to
+    // be the one to press.
+    expect(has('open-vote')).toBe(false);
+    expect(page()).toContain('clock runs out');
+  });
+
+  it('picks a suspect privately, and casts only when told to', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: aRound({ phase: { kind: 'vote', ballotsIn: 0, ballotsNeeded: 3 } }),
+    });
+    const before = sock().intents.length;
+    click('pick');
+    expect(sock().intents).toHaveLength(before);
+    click('ballot');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'vote' });
+  });
+
+  it('waits rather than offering to count the votes', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: aRound({
+        phase: { kind: 'vote', ballotsIn: 1, ballotsNeeded: 3 },
+        youHaveVoted: true,
+      }),
+    });
+    expect(has('count')).toBe(false);
+    expect(page()).toContain('everybody has voted');
+  });
+
+  it('sends the impostors’ final guess', async () => {
+    await intoLobby();
+    sock().room({
+      roundNumber: 1,
+      round: aRound({
+        phase: { kind: 'finalGuess' },
+        you: {
+          id: 0,
+          name: 'Aisha',
+          role: 'IMPOSTOR',
+          alive: false,
+          word: null,
+          hint: 'grey',
+          partners: [],
+        },
+      }),
+    });
+    const field = document.getElementById('guess') as HTMLInputElement;
+    field.value = 'Elephant';
+    click('guess');
+    expect(sock().intents.at(-1)).toEqual({ t: 'guess', text: 'Elephant' });
+  });
+
+  it('keeps the room on screen while the socket is away', async () => {
+    await intoLobby();
+    sock().room({ roundNumber: 1, round: aRound() });
+    sock().onclose?.();
+    // The seat is being held. Throwing the screen away would read as having
+    // lost the game.
+    expect(page()).not.toContain('Play together');
+    expect(page()).toContain('Aisha');
+  });
+});

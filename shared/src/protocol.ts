@@ -66,7 +66,22 @@ export type PublicPhase =
       readonly guess: string | null;
       /** Only ever set here. The result screen names the word to everyone. */
       readonly word: string;
+      /**
+       * What each seat scored, straight from `awardPoints`.
+       *
+       * Here rather than remembered by each client, because it is a pure
+       * function of a finished round and entirely public once the result is
+       * shown — so there is no reason for two modes to keep two copies, and
+       * every reason for the screen to have one source.
+       */
+      readonly award: readonly AwardEntry[];
     };
+
+/** What one seat scored for the round. Not a tally: these are points, not votes. */
+export interface AwardEntry {
+  readonly playerId: number;
+  readonly points: number;
+}
 
 /** A `ReadonlyMap<number, number>` tally, in a shape JSON can carry. */
 export interface TallyEntry {
@@ -126,6 +141,8 @@ export interface TableView {
   readonly phase: PublicPhase;
   /** Seconds on whichever clock the phase runs, or null when it has none. */
   readonly secondsLeft: number | null;
+  /** Which round of the evening this is. Zero when nobody is counting. */
+  readonly roundNumber: number;
 
   /**
    * The two house rules a screen needs to word itself, and nothing else from
@@ -180,6 +197,15 @@ export interface RoomFacts {
   /** Player ids currently connected. Absent means "all of them", for local play. */
   readonly connected?: ReadonlySet<number>;
   readonly secondsLeft?: number | null;
+  /**
+   * Which round of the evening this is, counted by whoever is keeping score.
+   *
+   * Not derivable from `RoundState`, which knows about one round and nothing
+   * before it — on a device the saved board counts, and in a room the room
+   * does. It travels in the view because the screens show it, and a screen that
+   * had to be handed it separately would need handing it twice.
+   */
+  readonly roundNumber?: number;
 }
 
 // --------------------------------------------------------------- the room

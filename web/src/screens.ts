@@ -41,6 +41,27 @@ import {
 } from './session';
 
 /** Player names are typed by people and then put into HTML. Always escape. */
+/**
+ * The handful of interaction state the round screens read.
+ *
+ * Deliberately not `Session`. These four fields are everything the screens take
+ * from outside the view — a half-made choice, a card being held up — and none of
+ * it belongs to the passed device in particular. An online client keeps its own
+ * copy and renders the same screens, so the two modes cannot drift into drawing
+ * a round two different ways.
+ *
+ * Everything else a screen needs comes from the view, which is the only thing
+ * that decides what a player may know.
+ */
+export interface ScreenState {
+  /** Whether the open card has been looked at at least once. */
+  readonly cardLooked: boolean;
+  /** Whether the open card is being held up without a finger on it. */
+  readonly cardKept: boolean;
+  /** The suspect this voter has picked but not yet cast. */
+  readonly pickedSuspect: number | null;
+}
+
 export function esc(value: string): string {
   return value.replace(
     /[&<>"']/g,
@@ -142,8 +163,14 @@ function categoryChip(id: string, text: string, selected: boolean, extra = ''): 
     role="checkbox" aria-checked="${selected}" ${act('category', id)}>${esc(text)}</button>`;
 }
 
-function scoreboard(s: Session, cls = 'success'): string {
-  const ranked = Object.entries(scoresOf(s)).sort((a, b) => b[1] - a[1]);
+/**
+ * Takes the points rather than the session that holds them.
+ *
+ * A device keeps a board's running total; a room keeps the room's. Same table,
+ * two owners, so the owner is the caller's business.
+ */
+function scoreboard(scores: Readonly<Record<string, number>>, cls = 'success'): string {
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   if (ranked.length === 0) return '';
   const rows = ranked
     .map(
@@ -189,10 +216,11 @@ export function menuScreen(_s: Session): string {
       <div><span class="dot"></span></div>
     </div>
     <button class="wide" ${act('new-game')}>New game</button>
-    <button class="info wide" ${act('continue')}>Continue game</button>
+    <button class="info wide" ${act('online')}>Play together</button>
+    <button class="paper wide" ${act('continue')}>Continue game</button>
     <button class="paper wide" ${act('settings')}>Settings</button>
     <div class="row between footer">
-      <span class="lede" style="font-size:.85rem">Plays in the browser. Nothing leaves this device.</span>
+      <span class="lede" style="font-size:.85rem">One phone passed round, or everybody on their own.</span>
       ${gitHubMark()}
     </div>`;
 }
@@ -297,7 +325,7 @@ export function setupScreen(s: Session, game: SavedGame): string {
       <input type="text" value="${esc(game.name)}" ${act('game-name')}
         placeholder="Game night" aria-label="Name of this game" maxlength="24" />
     </div>
-    ${scoreboard(s)}
+    ${scoreboard(scoresOf(s))}
 
     <p class="label">Players &middot; ${set.playerNames.length}</p>
     <div class="card">
@@ -561,7 +589,6 @@ export function categoryEditorScreen(s: Session, draft: WordPack): string {
 // ------------------------------------------------------------------ reveal
 
 export function cardGridScreen(
-  s: Session,
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'reveal' }>,
 ): string {
@@ -578,7 +605,7 @@ export function cardGridScreen(
     .join('');
   return `
     ${homeButton('Leave this round', 'leave-ask')}
-    <div class="row between"><h2>Pick your card</h2>${chip(`Round ${roundNumberOf(s)}`, 'accent')}</div>
+    <div class="row between"><h2>Pick your card</h2>${chip(`Round ${v.roundNumber}`, 'accent')}</div>
     <p class="lede">${
       left === v.table.length
         ? 'Tap your own name, read it, then pass the device on.'
@@ -600,7 +627,7 @@ export function cardGridScreen(
  * is coloured by role and the partner list only exists for impostors, so
  * showing any part of it early names the impostor without printing the word.
  */
-export function revealCardScreen(s: Session, v: PlayerView): string {
+export function revealCardScreen(s: ScreenState, v: PlayerView): string {
   // Everything this screen shows is `you`, and that is the point: it is the one
   // screen whose contents differ per player, so it is the one that must be
   // driven by a projection rather than by the round.
@@ -682,9 +709,20 @@ export function revealCardScreen(s: Session, v: PlayerView): string {
  * as a whole and the device goes round the table on its own. So the roster
  * below carries no per-player state — it is the order to go in, not a checklist.
  */
+/**
+ * Whether this client moves the round on, or a clock does.
+ *
+ * On a passed device the table advances: somebody presses "Everyone has spoken"
+ * when everyone has. Online nothing waits on a person, so the same screens show
+ * what is happening instead of a button nobody should be the one to press. The
+ * flag defaults to the device's answer, so the local game reads unchanged.
+ */
+type ByHand = boolean;
+
 export function clueScreen(
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'clue' }>,
+  byHand: ByHand = true,
 ): string {
   const seconds = v.secondsLeft ?? 0;
   const rows = speakingOrderOf(v)
@@ -712,7 +750,11 @@ export function clueScreen(
       <span class="label">Start with</span>
       <div class="card-title" style="font-size:1.6rem">${esc(seat(v, phase.starterId).name)}</div>
     </div>
-    <button class="wide" ${act('end-lap')}>Everyone has spoken</button>
+    ${
+      byHand
+        ? `<button class="wide" ${act('end-lap')}>Everyone has spoken</button>`
+        : '<p class="hint">The lap ends when the clock runs out.</p>'
+    }
     <p class="lede" style="font-size:.85rem">Ends the lap early. It ends on its own
       when the clock runs out.</p>
     <p class="label">Go in this order</p>
@@ -720,7 +762,7 @@ export function clueScreen(
 }
 
 /** Free argument, with the optional countdown. */
-export function discussionScreen(v: TableView): string {
+export function discussionScreen(v: TableView, byHand: ByHand = true): string {
   const seconds = v.secondsLeft;
   return `
     ${homeButton('Leave this round', 'leave-ask')}
@@ -738,16 +780,21 @@ export function discussionScreen(v: TableView): string {
       <div class="card-title">Still in</div>
       <p>${esc(aliveSeats(v).map((p) => p.name).join(' \u00b7 '))}</p>
     </div>
-    <button class="wide" ${act('open-vote')}>Vote now</button>`;
+    ${
+      byHand
+        ? `<button class="wide" ${act('open-vote')}>Vote now</button>`
+        : '<p class="hint">The vote opens when the clock runs out.</p>'
+    }`;
 }
 
 // ------------------------------------------------------------------ voting
 
 export function voteScreen(
-  s: Session,
+  s: ScreenState,
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'vote' }>,
   voter: TableEntry | null,
+  byHand: ByHand = true,
 ): string {
   // The home row is part of the head rather than each branch's own template:
   // this screen returns from three places and all three need it.
@@ -760,7 +807,11 @@ export function voteScreen(
       <h2>All in</h2>
       <div class="card accent" style="padding:22px">
         <p>Every ballot is cast. Put the device where everyone can see it.</p></div>
-      <button class="wide" ${act('count')}>Count the votes</button>`;
+      ${
+        byHand
+          ? `<button class="wide" ${act('count')}>Count the votes</button>`
+          : '<p class="hint">Counted as soon as everybody has voted.</p>'
+      }`;
   }
   // The voter's name is the heading, and it is load-bearing rather than
   // decoration: it is the only thing telling the table whose ballot the device
@@ -786,6 +837,7 @@ export function voteScreen(
 export function tieScreen(
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'tieVoided' }>,
+  byHand: ByHand = true,
 ): string {
   const names = phase.tiedPlayerIds.map((id) => seat(v, id).name).join(' \u00b7 ');
   return `
@@ -800,12 +852,17 @@ export function tieScreen(
     </div>
     <div class="card"><div class="card-title">One more word each</div>
       <p>A tie-break lap, then straight back to the vote. The app will name who starts, at random.</p></div>
-    <button class="wide" ${act('tie-break')}>Start the tie-break lap</button>`;
+    ${
+      byHand
+        ? `<button class="wide" ${act('tie-break')}>Start the tie-break lap</button>`
+        : '<p class="hint">The tie-break lap starts in a moment.</p>'
+    }`;
 }
 
 export function eliminationScreen(
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'elimination' }>,
+  byHand: ByHand = true,
 ): string {
   const out = seat(v, phase.playerId);
   const slack = v.wrongVotesRemaining;
@@ -835,9 +892,15 @@ export function eliminationScreen(
       ${pips(v.aliveInnocents, v.aliveImpostors)}
       <p class="lede">${esc(note)}</p>
     </div>
-    <button class="wide ${parity ? 'danger' : ''}" ${act('resolve')}>
-      ${caught ? 'Hear their guess' : parity ? 'See the result' : 'Next clue lap'}
-    </button>`;
+    ${
+      byHand
+        ? `<button class="wide ${parity ? 'danger' : ''}" ${act('resolve')}>
+             ${caught ? 'Hear their guess' : parity ? 'See the result' : 'Next clue lap'}
+           </button>`
+        : `<p class="hint">${
+            caught ? 'Their guess is coming' : parity ? 'The result is coming' : 'The next lap starts'
+          } in a moment.</p>`
+    }`;
 }
 
 // -------------------------------------------------------------------- end
@@ -866,7 +929,7 @@ export function finalGuessScreen(v: TableView): string {
 }
 
 export function resultScreen(
-  s: Session,
+  scores: Readonly<Record<string, number>>,
   v: TableView,
   phase: Extract<PublicPhase, { kind: 'over' }>,
 ): string {
@@ -881,7 +944,7 @@ export function resultScreen(
 
   const who = v.table
     .map((p) => {
-      const gained = s.lastAward[p.id] ?? 0;
+      const gained = phase.award.find((a) => a.playerId === p.id)?.points ?? 0;
       return `<div><span class="grow">${esc(p.name)}</span>
         ${p.role === 'IMPOSTOR' ? chip('Impostor', 'danger') : ''}
         ${chip(gained > 0 ? `+${gained}` : '0', gained > 0 ? 'accent' : 'spent')}</div>`;
@@ -890,7 +953,7 @@ export function resultScreen(
 
   return `
     ${homeButton('Back to the menu', 'menu')}
-    <p class="label">Round ${roundNumberOf(s)}</p>
+    <p class="label">Round ${v.roundNumber}</p>
     <h1>${innocentsWon ? 'Innocents win' : many ? 'Impostors win' : 'Impostor wins'}</h1>
     <div class="card ${innocentsWon ? 'success' : 'danger'}" style="padding:22px">
       <div class="card-title">${esc(reason)}</div>
@@ -900,7 +963,7 @@ export function resultScreen(
     </div>
     <p class="label">Who was who</p>
     <div class="card list">${who}</div>
-    ${scoreboard(s)}
+    ${scoreboard(scores)}
     <button class="wide" ${act('deal')}>Next round</button>
     <button class="info wide" ${act('setup')}>Change the setup</button>`;
 }

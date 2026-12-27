@@ -21,7 +21,13 @@ import {
   voteComplete,
 } from '@impostor/shared/game/engine';
 import { alive, type RoundState } from '@impostor/shared/game/round';
-import type { PlayerView, PublicPhase, TableEntry, TableView } from '@impostor/shared/protocol';
+import type {
+  PlayerView,
+  PublicPhase,
+  RoomView,
+  TableEntry,
+  TableView,
+} from '@impostor/shared/protocol';
 import { tableView, view } from '@impostor/shared/view';
 import { categories, draw, pool } from '@impostor/shared/game/wordPacks';
 import {
@@ -40,7 +46,9 @@ import {
   load,
   maxImpostorsFor,
   MAX_GAME_NAME,
+  roundNumberOf,
   save,
+  scoresOf,
   settingsOf,
   type SavedGame,
   type Session,
@@ -62,11 +70,61 @@ import {
   tieScreen,
   voteScreen,
 } from './screens';
+import { CODE_LENGTH } from '@impostor/shared/codes';
+import { connect } from './online/connection';
+import { Play } from './online/play';
+import {
+  connectingScreen,
+  goneScreen,
+  joinScreen,
+  leaveRoomScreen,
+  lobbyScreen,
+} from './online/screens';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('#app is missing from the page');
 
 const session: Session = load();
+
+// -------------------------------------------------------------- online
+
+/**
+ * Where the room service lives.
+ *
+ * A build-time value, because the site is on Pages and the room is on
+ * workers.dev, so there is nothing to infer from the current origin. Set
+ * `VITE_ROOM_URL` to point a local build at `wrangler dev`.
+ */
+const ROOM_URL: string =
+  (import.meta.env['VITE_ROOM_URL'] as string | undefined) ??
+  'https://impostor-room.saifab642.workers.dev';
+
+/**
+ * The online game, or null when this device is being passed around.
+ *
+ * Null is the local mode, the same way `session.round === null` is the lobby:
+ * one nullable thing rather than a mode flag that can disagree with itself.
+ */
+let online: Play | null = null;
+
+function startOnline(): void {
+  online = new Play({
+    baseUrl: ROOM_URL,
+    connect,
+    createRoom: async () => {
+      const made = await fetch(`${ROOM_URL}/rooms`, { method: 'POST' });
+      if (!made.ok) throw new Error(`The room service said ${made.status}`);
+      const { code } = (await made.json()) as { code: string };
+      return code;
+    },
+    redraw: () => render(),
+    remember: {
+      get: () => localStorage.getItem('impostor.name') ?? '',
+      set: (name) => localStorage.setItem('impostor.name', name),
+    },
+  });
+  render();
+}
 
 /**
  * Which saved board the list is asking about before it forgets one. Screen
@@ -130,7 +188,68 @@ function currentVoter(round: RoundState): TableEntry | null {
   return next ? (tableView(round).table.find((e) => e.id === next.id) ?? null) : null;
 }
 
+/**
+ * The online game's screen, from the room's last word on the matter.
+ *
+ * The round screens here are the *same functions* the local game calls, given
+ * the same view — which is the whole return on milestone 1. What differs is
+ * only where the view came from: a socket rather than a reducer in this tab.
+ */
+function onlineHtml(game: Play): string {
+  const { stage, room, status, draft } = game.state;
+  if (stage.kind === 'join') return joinScreen(draft.name, draft.code, draft.error);
+  if (stage.kind === 'gone') return goneScreen(stage.why);
+  if (stage.kind === 'leaving') return leaveRoomScreen(room?.round != null);
+  if (room === null) return connectingScreen(status, draft.code);
+
+  const v = room.round;
+  if (v === null) return lobbyScreen(room);
+
+  // A reconnect arrives mid-phase, so there is no "waiting" screen between the
+  // socket coming back and the round reappearing: the view is simply current.
+  switch (v.phase.kind) {
+    case 'reveal':
+      // No card grid online: there is nothing to pick up, because the only card
+      // this device can show is this player's own.
+      return revealCardScreen(draft, v);
+    case 'clue':
+      return clueScreen(v, v.phase, false);
+    case 'discussion':
+      return discussionScreen(v, false);
+    case 'vote':
+      // The voter is always this player, unlike a passed device where the
+      // screen has to name whoever is holding it. Once they have cast, `null`
+      // puts up the waiting state rather than the table's counting button —
+      // which is exactly what `byHand: false` is for.
+      return voteScreen(draft, v, v.phase, v.youHaveVoted ? null : seatOf(v, v.you.id), false);
+    case 'tieVoided':
+      return tieScreen(v, v.phase, false);
+    case 'elimination':
+      return eliminationScreen(v, v.phase, false);
+    case 'finalGuess':
+      return finalGuessScreen(v);
+    case 'over':
+      return resultScreen(scoresFrom(room), v, v.phase);
+    default: {
+      const unreachable: never = v.phase;
+      throw new Error(`No screen for ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
+
+/** This player's own row at the table, which the vote screen addresses. */
+const seatOf = (v: PlayerView, id: number): TableEntry | null =>
+  v.table.find((p) => p.id === id) ?? null;
+
+/** The room's scoreboard, in the shape the shared result screen reads. */
+const scoresFrom = (room: RoomView): Record<string, number> =>
+  Object.fromEntries(room.scores.map((e) => [e.name, e.points]));
+
 function render(): void {
+  if (online !== null) {
+    app!.innerHTML = onlineHtml(online);
+    return;
+  }
   const round = session.round;
   const seconds = secondsLeft(round);
 
@@ -144,12 +263,13 @@ function render(): void {
    * projection every time it is played. `view.ts` is the only place that decides
    * what a player may know.
    */
-  const table: TableView | null = round === null ? null : tableView(round, { secondsLeft: seconds });
+  const facts = { secondsLeft: seconds, roundNumber: roundNumberOf(session) };
+  const table: TableView | null = round === null ? null : tableView(round, facts);
   /** The open card's own view. Only the reveal addresses one player. */
   const mine: PlayerView | null =
     round === null || session.openCardId === null
       ? null
-      : view(round, session.openCardId, { secondsLeft: seconds });
+      : view(round, session.openCardId, facts);
 
   let html: string;
   if (round === null) {
@@ -178,7 +298,7 @@ function render(): void {
       case 'reveal':
         html =
           mine === null
-            ? cardGridScreen(session, table, phase)
+            ? cardGridScreen(table, phase)
             : revealCardScreen(session, mine);
         break;
       case 'clue':
@@ -200,7 +320,7 @@ function render(): void {
         html = finalGuessScreen(table);
         break;
       case 'over':
-        html = resultScreen(session, table, phase);
+        html = resultScreen(scoresOf(session), table, phase);
         break;
       default: {
         // Exhaustiveness: a new phase without a screen is a compile error.
@@ -405,7 +525,88 @@ function deletePack(id: string): void {
   render();
 }
 
+/**
+ * Taps, while an online game is up.
+ *
+ * Returns true when it has dealt with the action, so the local handler below
+ * never sees it: the two modes share a markup vocabulary (`deal`, `vote`,
+ * `leave`) and must not both answer the same tap.
+ */
+function handleOnline(game: Play, action: string, arg: string | undefined): boolean {
+  const seat = Number(arg);
+  switch (action) {
+    case 'host':
+      void game.host();
+      return true;
+    case 'guest':
+      game.join();
+      return true;
+    case 'offline':
+      // Back to the passed device. The socket is dropped rather than left, so
+      // a seat is not held open by somebody who has gone to play locally.
+      game.leave();
+      online = null;
+      session.screen = 'menu';
+      render();
+      return true;
+    case 'online':
+      startOnline();
+      return true;
+    case 'ready':
+      game.send({ t: 'ready', ready: !(game.state.room?.you.ready ?? false) });
+      return true;
+    case 'deal':
+      game.send({ t: 'deal' });
+      return true;
+    case 'copy-code':
+      void navigator.clipboard?.writeText(game.state.room?.code ?? '');
+      return true;
+    case 'leave-ask':
+      game.askToLeave();
+      return true;
+    case 'stay':
+      game.stay();
+      return true;
+    case 'leave':
+      game.leave();
+      return true;
+    case 'seen':
+      game.confirmCard();
+      return true;
+    case 'pick':
+      if (!Number.isNaN(seat)) game.pick(seat);
+      return true;
+    case 'ballot':
+      game.castVote();
+      return true;
+    case 'guess': {
+      const field = document.getElementById('guess');
+      const said = field instanceof HTMLInputElement ? field.value : '';
+      if (said.trim() === '') return true;
+      game.send({ t: 'guess', text: said });
+      return true;
+    }
+    // The table's own advance buttons, which an online round does not show.
+    // Answered rather than ignored, so a stale tap from a cached page cannot
+    // fall through to the local handler and touch a round that is not there.
+    case 'end-lap':
+    case 'open-vote':
+    case 'tie-break':
+    case 'resolve':
+    case 'count':
+      return true;
+    case 'kick':
+      if (!Number.isNaN(seat)) game.send({ t: 'kick', memberId: seat });
+      return true;
+    default:
+      // Anything else is a local-only action and has no business here.
+      return false;
+  }
+}
+
 function handle(action: string, arg: string | undefined): void {
+  if (online !== null && handleOnline(online, action, arg)) return;
+  if (action === 'online') return startOnline();
   const rules = session.rules;
   const set = settingsOf(session);
   const round = session.round;
@@ -655,6 +856,38 @@ app.addEventListener('click', (event) => {
  * draws the confirm button enabled; the button itself is enabled here directly,
  * the same way the editor's save button is.
  */
+/**
+ * The card's own interaction state, wherever this mode keeps it.
+ *
+ * A passed device keeps it on the session and an online client on its draft,
+ * and the gestures below should not each have to know which. Reads go through
+ * here; writes go through the three below, because the two stores are not
+ * written the same way — `Play` decides for itself when a redraw follows.
+ */
+const card = (): { readonly cardKept: boolean; readonly cardLooked: boolean } =>
+  online !== null ? online.state.draft : session;
+
+/** Notes the card has been read. No redraw: the turn is mid-animation. */
+function markLooked(): void {
+  if (online !== null) online.noteLooked();
+  else session.cardLooked = true;
+}
+
+/** Latches the card up, or puts it back down. */
+function toggleKept(): void {
+  if (online !== null) return online.toggleKept();
+  session.cardKept = !session.cardKept;
+  if (session.cardKept) session.cardLooked = true;
+  render();
+}
+
+/** Drops a latched card, for a lost window or a backgrounded tab. */
+function dropKept(): void {
+  if (online !== null) return online.dropKept();
+  session.cardKept = false;
+  render();
+}
+
 function faceCard(up: boolean): void {
   const panel = app!.querySelector<HTMLElement>('.flip');
   if (!panel) return;
@@ -669,7 +902,7 @@ function faceCard(up: boolean): void {
   setAway(front, !up);
 
   if (!up) return;
-  session.cardLooked = true;
+  markLooked();
   const confirm = app!.querySelector<HTMLButtonElement>('button[data-act="seen"]');
   if (confirm) confirm.disabled = false;
 }
@@ -710,9 +943,7 @@ app.addEventListener('keydown', (event) => {
   if (!(target instanceof Element) || !target.closest('.flip')) return;
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
-  session.cardKept = !session.cardKept;
-  if (session.cardKept) session.cardLooked = true;
-  render();
+  toggleKept();
 });
 
 /**
@@ -728,7 +959,7 @@ for (const name of ['pointerup', 'pointercancel'] as const) {
   // A card the table has asked to keep up is not a held card, so a stray tap
   // elsewhere must not drop it.
   window.addEventListener(name, () => {
-    if (!session.cardKept) faceCard(false);
+    if (!card().cardKept) faceCard(false);
   });
 }
 window.addEventListener('blur', coverCard);
@@ -744,9 +975,8 @@ document.addEventListener('visibilitychange', () => {
  * point — the window has lost focus — so there is no gesture left to tear.
  */
 function coverCard(): void {
-  if (session.cardKept) {
-    session.cardKept = false;
-    render();
+  if (card().cardKept) {
+    dropKept();
   } else {
     faceCard(false);
   }
@@ -775,6 +1005,42 @@ app.addEventListener('input', (event) => {
   if (!(field instanceof HTMLInputElement)) return;
   const action = field.dataset['act'];
   const arg = field.dataset['arg'];
+
+  if (online !== null && (action === 'who' || action === 'room-code')) {
+    const which = action === 'who' ? 'name' : 'code';
+    online.type(which, field.value);
+    const { draft } = online.state;
+    // The field is not rewritten unless the value was changed on the way in —
+    // redrawing under a cursor sends it to the end mid-word — so the buttons it
+    // governs are enabled in place instead of by a redraw.
+    if (field.value !== draft[which]) field.value = draft[which];
+    const named = draft.name.trim().length > 0;
+    const enable = (name: string, on: boolean): void => {
+      const button = app!.querySelector<HTMLButtonElement>(`button[data-act="${name}"]`);
+      if (button !== null) button.disabled = !on;
+    };
+    enable('host', named);
+    enable('guest', named && draft.code.length === CODE_LENGTH);
+    return;
+  }
+
+  if (online !== null && (action === 'who' || action === 'room-code')) {
+    online.type(action === 'who' ? 'name' : 'code', field.value);
+    const { draft } = online.state;
+    // The field is not rewritten — redrawing under a cursor sends it to the end
+    // mid-word — so the buttons it governs are enabled in place instead.
+    if (field.value !== draft[action === 'who' ? 'name' : 'code']) {
+      field.value = draft[action === 'who' ? 'name' : 'code'];
+    }
+    const named = draft.name.trim().length > 0;
+    const enable = (act: string, on: boolean): void => {
+      const button = app!.querySelector<HTMLButtonElement>(`button[data-act="${act}"]`);
+      if (button !== null) button.disabled = !on;
+    };
+    enable('host', named);
+    enable('guest', named && draft.code.length === CODE_LENGTH);
+    return;
+  }
 
   if (action === 'name' || action === 'game-name') {
     if (action === 'game-name') {

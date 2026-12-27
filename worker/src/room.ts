@@ -885,6 +885,7 @@ export class Room {
     const seat = this.record.seats.indexOf(token);
     if (seat < 0) return null;
     return view(round, seat, {
+      roundNumber: this.record.roundNumber,
       connected: new Set(
         this.record.seats
           .map((t, id) => (connected.has(t) ? id : -1))

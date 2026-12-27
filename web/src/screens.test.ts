@@ -3,8 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { Player, SecretWord } from '@impostor/shared/game/model';
 import type { Phase, RoundState } from '@impostor/shared/game/round';
 import { tableView } from '@impostor/shared/view';
-import { eliminationScreen, finalGuessScreen, resultScreen, tieScreen } from './screens';
-import { load, type Session } from './session';
+import {
+  clueScreen,
+  discussionScreen,
+  eliminationScreen,
+  finalGuessScreen,
+  resultScreen,
+  tieScreen,
+  voteScreen,
+} from './screens';
 
 /**
  * The verdict screens, which are the ones the view refactor changed most.
@@ -60,8 +67,6 @@ function text(html: string): string {
   host.innerHTML = html;
   return (host.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
-
-const session = (): Session => load();
 
 describe('the elimination screen', () => {
   const phase = {
@@ -177,7 +182,7 @@ describe('the result screen', () => {
       },
       { impostorIds: [0], deadIds: [0] },
     );
-    const out = text(resultScreen(session(), tableView(round), publicOf(round, 'over')));
+    const out = text(resultScreen({ Aisha: 3 }, tableView(round), publicOf(round, 'over')));
     expect(out).toContain('Innocents win');
     expect(out).toContain('Elephant');
     expect(out).toContain('Giraffe');
@@ -201,3 +206,52 @@ function publicOf<K extends Phase['kind']>(
   if (phase.kind !== kind) throw new Error(`Round is in ${phase.kind}, not ${kind}`);
   return phase as Extract<ReturnType<typeof tableView>['phase'], { kind: K }>;
 }
+
+describe('who advances the round', () => {
+  const round = roundWith({ kind: 'vote', ballots: new Map([[1, 0]]) }, { impostorIds: [0] });
+  const noChoice = { cardLooked: false, cardKept: false, pickedSuspect: null };
+
+  it('offers the table its own buttons on a passed device', () => {
+    const v = tableView(round);
+    expect(text(discussionScreen(v))).toContain('Vote now');
+    const lapping = roundWith(
+      { kind: 'clue', lap: 1, starterId: 0, tieBreak: false },
+      { impostorIds: [0] },
+    );
+    expect(
+      text(clueScreen(tableView(lapping), publicOf(lapping, 'clue'), true)),
+    ).toContain('Everyone has spoken');
+  });
+
+  it('shows what is happening instead, when a clock advances it', () => {
+    const v = tableView(round);
+    const out = text(discussionScreen(v, false));
+    // Not a disabled button: online there is nobody whose job it is to press
+    // it, so offering one at all invites somebody to wait for a volunteer.
+    expect(out).not.toContain('Vote now');
+    expect(out).toContain('clock runs out');
+  });
+
+  it('never offers an online client the table’s counting button', () => {
+    const v = tableView(round);
+    const phase = publicOf(round, 'vote');
+    // This is the bug the flag exists for: passing `voter: null` is how a
+    // client says "I have already voted", and on a device it is how the table
+    // says "we are all in, count them". Same argument, opposite meaning.
+    expect(text(voteScreen(noChoice, v, phase, null, true))).toContain('Count the votes');
+    const waiting = text(voteScreen(noChoice, v, phase, null, false));
+    expect(waiting).not.toContain('Count the votes');
+    expect(waiting).toContain('everybody has voted');
+  });
+
+  it('keeps the verdict screens readable without a Next button', () => {
+    const out = roundWith(
+      { kind: 'tieVoided', tiedPlayerIds: [0, 1], tally: new Map([[0, 1], [1, 1]]) },
+      { impostorIds: [0] },
+    );
+    const v = tableView(out);
+    const phase = publicOf(out, 'tieVoided');
+    expect(text(tieScreen(v, phase, true))).toContain('Start the tie-break lap');
+    expect(text(tieScreen(v, phase, false))).toContain('in a moment');
+  });
+});

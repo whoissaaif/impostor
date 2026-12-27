@@ -1082,3 +1082,14 @@ describe('a record written by an older build', () => {
     expect(sock.errors()).toContain('RULE');
   });
 });
+
+describe('what a round view carries', () => {
+  it('tells the client which round of the evening this is', () => {
+    const socks = ['Aisha', 'Ben', 'Carla'].map((n) => h.ready(n));
+    h.send(socks[0]!, { t: 'deal' });
+    // Not derivable from the round, which knows nothing before itself. The
+    // screens show it, so it travels with the rest of what they render.
+    expect(socks[0]!.view().round?.roundNumber).toBe(1);
+    expect(socks[0]!.view().roundNumber).toBe(1);
+  });
+});

@@ -14,6 +14,7 @@
  * neither does this — anything the round does not know arrives in
  * {@link RoomFacts}.
  */
+import { awardPoints } from './game/engine';
 import type { RoundState } from './game/round';
 import {
   alive,
@@ -111,6 +112,7 @@ export function publicPhase(state: RoundState): PublicPhase {
         reason: phase.reason,
         guess: phase.guess,
         word: state.secret.word,
+        award: [...awardPoints(state)].map(([playerId, points]) => ({ playerId, points })),
       };
     default: {
       const unreachable: never = phase;
@@ -189,6 +191,7 @@ export function tableView(state: RoundState, facts: RoomFacts = {}): TableView {
     table: seats(state, facts),
     phase: publicPhase(state),
     secondsLeft: facts.secondsLeft ?? null,
+    roundNumber: facts.roundNumber ?? 0,
     clueLaps: state.settings.clueLaps,
     impostorCount: state.settings.impostorCount,
     votesHeld: state.votesHeld,
