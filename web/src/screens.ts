@@ -627,7 +627,7 @@ export function cardGridScreen(
  * is coloured by role and the partner list only exists for impostors, so
  * showing any part of it early names the impostor without printing the word.
  */
-export function revealCardScreen(s: ScreenState, v: PlayerView): string {
+export function revealCardScreen(s: ScreenState, v: PlayerView, passed = true): string {
   // Everything this screen shows is `you`, and that is the point: it is the one
   // screen whose contents differ per player, so it is the one that must be
   // driven by a projection rather than by the round.
@@ -677,6 +677,18 @@ export function revealCardScreen(s: ScreenState, v: PlayerView): string {
 
   const up = s.cardKept;
 
+  // Holding is not a flourish: on one phone going round a table, letting go is
+  // what covers the card before it reaches the next pair of hands, and there
+  // is no moment where a face-up card is lying unattended. On your own phone
+  // that danger does not exist and the gesture is only a nuisance — nothing is
+  // about to be handed to the person who must not see it. So the device
+  // decides the verb, and the words on the card have to agree with the hands.
+  const turn = passed ? 'Hold to reveal' : 'Tap to reveal';
+  const onward = passed ? 'Got it &mdash; pass it on' : 'Got it';
+  const after = passed
+    ? 'Check nobody is reading over your shoulder first.'
+    : 'Nobody else can see this.';
+
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <h2>${esc(name)}</h2>
@@ -684,18 +696,16 @@ export function revealCardScreen(s: ScreenState, v: PlayerView): string {
       aria-label="${up ? 'Card, face up' : 'Card, face down'}. Press Enter to turn it over.">
       <div class="flip-inner">
         <div class="flip-face flip-back"${up ? ' inert aria-hidden="true"' : ''}>
-          <div class="flip-middle"><div class="hold-word">Hold to reveal</div></div>
+          <div class="flip-middle"><div class="hold-word">${turn}</div></div>
         </div>
         ${up ? face : face.replace('class="flip-face', 'inert aria-hidden="true" class="flip-face')}
       </div>
     </div>
     <button class="wide" ${act('seen')} ${s.cardLooked ? '' : 'disabled'}>
-      Got it &mdash; pass it on
+      ${onward}
     </button>
     <p class="lede" style="font-size:.85rem">${
-      s.cardLooked
-        ? 'Check nobody is reading over your shoulder first.'
-        : 'Read the card before you pass it on.'
+      s.cardLooked ? after : 'Read the card before you go on.'
     }</p>`;
 }
 
@@ -905,10 +915,35 @@ export function eliminationScreen(
 
 // -------------------------------------------------------------------- end
 
-export function finalGuessScreen(v: TableView): string {
+export function finalGuessScreen(v: TableView, mine = true): string {
   // Every impostor is out by now, so every impostor's role has been revealed.
   // That is what makes this screen expressible from a table view at all.
   const caught = v.table.filter((p) => p.role === 'IMPOSTOR').map((p) => p.name);
+
+  // On one phone this screen is only ever shown to the impostor, because the
+  // table hands it over. Online everybody is looking at their own, so the same
+  // screen went to all five — four of them offered a box whose answer the room
+  // would refuse, and all four told whose guess it was before they could see
+  // their own name was not on it. Who is typing is not a secret; the typing is.
+  if (!mine) {
+    return `
+      ${homeButton('Leave this round', 'leave-ask')}
+      <p class="label">Caught</p>
+      <h2>${caught.length === 1 ? 'One guess' : 'One guess between them'}</h2>
+      <div class="card danger">
+        <div class="card-title" style="font-size:1.4rem">${esc(caught.join(' \u00b7 '))}</div>
+        <p>${
+          caught.length === 1
+            ? 'Out &mdash; but naming the secret word still takes the round.'
+            : 'Out &mdash; but one word between them still takes the round.'
+        }</p>
+      </div>
+      <div class="card info">
+        <span class="label">Hold on</span>
+        <p>${caught.length === 1 ? 'Thinking of a word&hellip;' : 'Agreeing on a word&hellip;'}</p>
+      </div>`;
+  }
+
   return `
     ${homeButton('Leave this round', 'leave-ask')}
     <p class="label">Caught</p>

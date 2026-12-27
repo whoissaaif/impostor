@@ -308,6 +308,18 @@ export class Play {
    * applied to the element under the finger, and re-rendering would replace
    * that element mid-animation and drop the card back down.
    */
+  /**
+   * Records which way the card is facing, without redrawing.
+   *
+   * The turn is an animation on an element the finger is on, and `render()`
+   * replaces it wholesale — so the state is written here and the DOM is turned
+   * in place, exactly as the held card does it. Any later render for another
+   * reason then draws the card the way it is already lying.
+   */
+  setCard(up: boolean): void {
+    this.draft = { ...this.draft, cardKept: up, cardLooked: this.draft.cardLooked || up };
+  }
+
   noteLooked(): void {
     this.draft = { ...this.draft, cardLooked: true };
   }

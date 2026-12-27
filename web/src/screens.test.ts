@@ -2,13 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Player, SecretWord } from '@impostor/shared/game/model';
 import type { Phase, RoundState } from '@impostor/shared/game/round';
-import { tableView } from '@impostor/shared/view';
+import { tableView, view } from '@impostor/shared/view';
 import {
   clueScreen,
   discussionScreen,
   eliminationScreen,
   finalGuessScreen,
   resultScreen,
+  revealCardScreen,
   tieScreen,
   voteScreen,
 } from './screens';
@@ -253,5 +254,63 @@ describe('who advances the round', () => {
     const phase = publicOf(out, 'tieVoided');
     expect(text(tieScreen(v, phase, true))).toContain('Start the tie-break lap');
     expect(text(tieScreen(v, phase, false))).toContain('in a moment');
+  });
+});
+
+describe('the final guess, when everybody has their own screen', () => {
+  const round = roundWith({ kind: 'finalGuess' }, { impostorIds: [1], deadIds: [1] });
+  const v = tableView(round, {});
+
+  it('gives the impostor a box to type in', () => {
+    const html = finalGuessScreen(v, true);
+    expect(html).toContain('id="guess"');
+    expect(html).toContain('Lock it in');
+  });
+
+  it('gives everybody else no box at all', () => {
+    const html = finalGuessScreen(v, false);
+    // Offering a box the room will refuse is a promise the screen cannot keep.
+    expect(html).not.toContain('id="guess"');
+    expect(html).not.toContain('Lock it in');
+    expect(text(html)).toContain('Thinking of a word');
+  });
+
+  it('still names who is guessing, because that is not the secret', () => {
+    expect(text(finalGuessScreen(v, false))).toContain('Ben');
+  });
+
+  it('addresses the impostor, and never the onlookers, as the one who is out', () => {
+    expect(text(finalGuessScreen(v, true))).toContain('You are out');
+    // Four players in five were being told they were out, on one phone each.
+    expect(text(finalGuessScreen(v, false))).not.toContain('You are out');
+  });
+
+  it('is the impostor\u2019s screen by default, which is the passed phone', () => {
+    expect(finalGuessScreen(v)).toContain('id="guess"');
+  });
+});
+
+describe('the reveal card, by whose phone it is', () => {
+  const round = roundWith({ kind: 'reveal', seenPlayerIds: new Set<number>() }, { impostorIds: [1] });
+  const mine = view(round, 0, {});
+  const state = { cardLooked: false, cardKept: false, pickedSuspect: null };
+
+  it('asks a passed phone to be held', () => {
+    const html = revealCardScreen(state, mine);
+    expect(text(html)).toContain('Hold to reveal');
+    expect(text(html)).toContain('pass it on');
+  });
+
+  it('asks your own phone to be tapped', () => {
+    const html = revealCardScreen(state, mine, false);
+    expect(text(html)).toContain('Tap to reveal');
+    // Nobody is being handed anything, so nothing is passed on.
+    expect(text(html)).not.toContain('pass it on');
+  });
+
+  it('does not warn about shoulders on a phone only you hold', () => {
+    const looked = { ...state, cardLooked: true };
+    expect(text(revealCardScreen(looked, mine))).toContain('over your shoulder');
+    expect(text(revealCardScreen(looked, mine, false))).not.toContain('over your shoulder');
   });
 });

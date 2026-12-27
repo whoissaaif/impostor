@@ -244,7 +244,8 @@ function onlineHtml(game: Play): string {
     case 'reveal':
       // No card grid online: there is nothing to pick up, because the only card
       // this device can show is this player's own.
-      return revealCardScreen(draft, v);
+      // Not a passed phone: this one is yours for the whole round.
+      return revealCardScreen(draft, v, false);
     case 'clue':
       return clueScreen(v, v.phase, false);
     case 'discussion':
@@ -260,7 +261,9 @@ function onlineHtml(game: Play): string {
     case 'elimination':
       return eliminationScreen(v, v.phase, false);
     case 'finalGuess':
-      return finalGuessScreen(v);
+      // Only the impostors are given a box. The room refuses anybody else's
+      // guess anyway, so offering it was a promise it would not keep.
+      return finalGuessScreen(v, v.you.role === 'IMPOSTOR');
     case 'over':
       return resultScreen(scoresFrom(room), v, v.phase);
     default: {
@@ -990,6 +993,21 @@ app.addEventListener('pointerdown', (event) => {
   // the face under the finger is the front, and a card that stopped listening
   // halfway through its own turn would drop back under a stationary thumb.
   if (!target.closest('.flip')) return;
+
+  // Online the card latches, because nobody is about to be handed this phone.
+  // Holding exists so that letting go covers the card before it reaches the
+  // next player; with one phone each there is no next player and the gesture
+  // is only something to get wrong while reading.
+  //
+  // The turn is still done to the DOM rather than through `render()`, for the
+  // same reason as the held card: a redraw replaces the element mid-animation,
+  // so the card would appear already turned instead of turning.
+  if (online !== null) {
+    const up = app!.querySelector<HTMLElement>('.flip')?.dataset['face'] !== 'up';
+    faceCard(up);
+    online.setCard(up);
+    return;
+  }
   faceCard(true);
 });
 
