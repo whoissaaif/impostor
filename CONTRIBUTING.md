@@ -51,6 +51,25 @@ phone had slept, which no stub could have dropped a socket hard enough to catch.
 Both need `workerd`, whose install script has to be approved once:
 `npm install-scripts approve workerd` and `... approve esbuild`.
 
+**Playing it locally** takes two terminals, from the repo root:
+
+```
+npm run room     # the Durable Object, on 127.0.0.1:8787
+npm run dev      # the site, on 127.0.0.1:5173
+```
+
+Then open two browser windows on the site: host a room in one, join it with
+the code in the other. `web/.env.development` points the online game at the
+local room, so nothing has to be set in the shell — which also keeps the
+instructions the same on bash and PowerShell. A production build never reads
+that file.
+
+**Do not kill `workerd` with `taskkill /F`.** Stop `wrangler dev` with Ctrl+C.
+A hard kill leaves the local SQLite mid-transaction, and the next run loops on
+`database is locked: SQLITE_BUSY (extended: SQLITE_BUSY_RECOVERY)` until
+`worker/.wrangler` is deleted. That directory holds nothing but local test
+rooms and is ignored, so deleting it is always safe.
+
 `SLOW=1 npm run verify --workspace worker` adds the two checks that need real
 time to pass: a Durable Object alarm firing by itself, and a member surviving a
 genuine hibernation eviction. Three minutes, and worth it after touching the

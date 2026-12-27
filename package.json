@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Impostor — a social deduction party game. Android, web, and the online room.",
+  "description": "Impostor \u2014 a social deduction party game. Android, web, and the online room.",
   "workspaces": [
     "shared",
     "web",
@@ -13,7 +13,8 @@
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspace web",
     "dev": "npm run dev --workspace web",
-    "sync-words": "node shared/scripts/sync-words.mjs"
+    "sync-words": "node shared/scripts/sync-words.mjs",
+    "room": "npm run dev --workspace worker"
   },
   "devDependencies": {
     "jsdom": "^31.3.0",
