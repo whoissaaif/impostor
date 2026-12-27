@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ import io.github.whoissaaif.impostor.ui.components.offsetShadow
 import io.github.whoissaaif.impostor.ui.theme.Arcade
 import io.github.whoissaaif.impostor.ui.theme.ArcadeAccent
 import io.github.whoissaaif.impostor.ui.theme.ArcadeDanger
+import io.github.whoissaaif.impostor.ui.theme.ArcadeGround
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInfo
 import io.github.whoissaaif.impostor.ui.theme.ArcadeInk
 import io.github.whoissaaif.impostor.ui.theme.ArcadeMuted
@@ -160,9 +162,14 @@ private fun DealtHand(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(-OVERLAP),
             verticalAlignment = Alignment.Bottom,
         ) {
-            HandCard(turn = -11f, lift = 0.dp, fill = ArcadeInfo)
-            HandCard(turn = -2f, lift = cardHeight * 0.08f, fill = ArcadeInfo)
-            HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
+            HandCard(turn = -11f, lift = 0.dp, fill = ArcadeInfo, mark = Mark.SQUARE)
+            HandCard(
+                turn = -2f,
+                lift = cardHeight * 0.08f,
+                fill = ArcadeInfo,
+                mark = Mark.TRIANGLE,
+            )
+            HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, mark = Mark.DISC)
         }
     }
 }
@@ -176,15 +183,21 @@ private val TURN_ROOM = 48.dp
 /** Width over height. A playing card, near enough. */
 private const val CARD_RATIO = 0.72f
 
+/** The three marks the hand carries, one to a card. */
+private enum class Mark { SQUARE, TRIANGLE, DISC }
+
 /**
  * One card of the hand.
  *
  * [turn] goes on a `graphicsLayer`, which draws the keyline and the hard shadow
  * turned with it: a shadow that stayed square under a tilted card would read as
  * a drop shadow, which is the one thing this language does not have.
+ *
+ * Each card carries a different mark. Everything that is not ink takes a
+ * keyline, so the shape has an edge against the card under it.
  */
 @Composable
-private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, marked: Boolean = false) {
+private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, mark: Mark) {
     val shape = MaterialTheme.shapes.medium
     Box(
         modifier = Modifier
@@ -198,28 +211,40 @@ private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, marked: Boolea
             .border(Arcade.Keyline, ArcadeInk, shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (marked) {
-            Box(
-                Modifier
-                    .fillMaxWidth(0.4f)
-                    .aspectRatio(1f)
-                    .clip(CircleShape)
-                    .background(ArcadeDanger)
-                    .border(Arcade.Keyline, ArcadeInk, CircleShape),
-            )
-        } else {
-            // A square against the marked card's disc. Two cards carrying the
-            // same mark and a third carrying a different one is the whole
-            // game in three shapes, and it needs no caption under it.
-            Box(
-                Modifier
-                    .fillMaxWidth(0.4f)
-                    .aspectRatio(1f)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(ArcadeInk),
-            )
+        val size = Modifier.fillMaxWidth(0.4f).aspectRatio(1f)
+        val markShape = when (mark) {
+            Mark.SQUARE -> MaterialTheme.shapes.extraSmall
+            Mark.TRIANGLE -> TriangleShape
+            Mark.DISC -> CircleShape
         }
+        val markColor = when (mark) {
+            Mark.SQUARE -> ArcadeAccent
+            // The ground colour, so the triangle reads as a hole cut in the
+            // card rather than a shape laid on it.
+            Mark.TRIANGLE -> ArcadeGround
+            Mark.DISC -> ArcadeDanger
+        }
+        Box(
+            size
+                .clip(markShape)
+                .background(markColor)
+                .border(Arcade.Keyline, ArcadeInk, markShape),
+        )
     }
+}
+
+/**
+ * An equilateral-ish triangle, point up, filling its box.
+ *
+ * A [GenericShape] rather than a drawn path, so the clip and the keyline
+ * follow the same outline. A border round a box with a triangle painted
+ * inside it would be a square border.
+ */
+private val TriangleShape = GenericShape { s, _ ->
+    moveTo(s.width / 2f, 0f)
+    lineTo(s.width, s.height)
+    lineTo(0f, s.height)
+    close()
 }
 
 /**

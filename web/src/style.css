@@ -406,15 +406,31 @@ input[type='text']:focus-visible {
   justify-content: center;
 }
 
-/* A square against the marked card's disc. Two cards carrying the same mark
-   and a third carrying a different one is the whole game in three shapes, and
-   it needs no caption under it. */
-.hand .square {
+/* One mark to a card, all three different. Everything that is not ink takes a
+   keyline, so each shape has an edge against the card under it. */
+.hand .square,
+.hand .tri,
+.hand .dot {
   display: block;
   width: 40%;
   aspect-ratio: 1;
+  border: var(--keyline) solid var(--ink);
+}
+
+.hand .square {
   border-radius: 6px;
-  background: var(--ink);
+  background: var(--accent);
+}
+
+/* A real path, because CSS cannot outline a triangle evenly: a border round a
+   clipped box is clipped away with it, and stacking a smaller clipped shape on
+   a larger one gives a stroke that is thinner at the apex than along the base.
+
+   The ground colour, so it reads as a hole cut in the card rather than a shape
+   laid on it. */
+.hand .tri {
+  border: 0;
+  background: none;
 }
 
 .hand > div:nth-child(1),
@@ -426,11 +442,8 @@ input[type='text']:focus-visible {
 }
 
 .hand .dot {
-  width: 40%;
-  aspect-ratio: 1;
   border-radius: 50%;
   background: var(--danger);
-  border: var(--keyline) solid var(--ink);
 }
 
 /* The reveal: one card with two faces, turned over.

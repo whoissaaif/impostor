@@ -251,6 +251,17 @@ What does not go is the one piece of text that tells the table whose turn it
 is. The reveal card and the ballot both carry a name, and neither name is
 decoration — it is the only thing saying who should be holding the phone.
 
+### The hand on the front door
+
+Three cards, three marks: a yellow square, a triangle the colour of the
+ground, a pink disc. Everything that is not ink takes a keyline, so each
+shape has an edge against the card beneath it.
+
+The triangle is a `GenericShape` on Android and an SVG `path` on the web, not
+a clipped box. CSS cannot outline a triangle evenly — a border round a
+clipped box is clipped away with it, and stacking a smaller clipped shape on
+a larger one gives a stroke thinner at the apex than along the base.
+
 ### Colour on a secret screen
 
 **The reveal card is paper, whatever the role.** A card that fills the screen

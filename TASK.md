@@ -808,6 +808,13 @@ So this is a subtraction pass, not a redesign. Nine changes, in this order:
 7. **"Show it without holding" goes** — `done`
 8. **The vote loses its hand-over gate** — `done`
 9. **A last read of every remaining line** — `todo`
+10. **The clue lap loses its paragraph** — `done`
+
+**10.** "One word that fits the secret, out loud. Not the word itself. Pass
+the phone round and keep going until the time is up." The heading above it
+already says *Say one word each*, and a table that has got as far as a live
+timer has played the round. The card keeps the name it hands the turn to,
+which is the one thing on that screen the table cannot work out for itself.
 
 ### What each one is
 
@@ -820,6 +827,20 @@ a grid of names and the instruction is to find your own.
 **3. The menu tagline.** "One phone. One secret word. Someone at this table
 does not have it." It explains the game to somebody who already opened it, and
 the hand of cards above the buttons says the same thing without a word.
+
+**4a. Three marks, not two and a spare.** The three cards now carry a yellow
+square, a triangle the colour of the background, and the pink disc.
+
+Worth saying out loud, because it reverses what the art said before: two
+identical marks and a third that differed was the game in three shapes —
+everyone shares a word, one player does not. Three marks that all differ do
+not say that. The hand is now a hand of cards rather than a diagram of the
+rules, which is a fair thing for a front door to be, but it no longer teaches
+anybody what the game is.
+
+The triangle is `ArcadeGround`, so it reads as a hole cut in the card rather
+than a shape laid on it. Everything that is not ink takes a keyline: the
+squares did without one only because black on blue needs no edge.
 
 **4. The two plain cards go blue, with a square.** Blue here is `ArcadeInfo`,
 the same blue as Continue game and the chips.

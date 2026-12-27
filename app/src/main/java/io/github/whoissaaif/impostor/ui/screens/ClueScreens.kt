@@ -130,12 +130,6 @@ fun ClueLapScreen(vm: GameViewModel, state: RoundState, phase: Phase.Clue) {
                 state.player(phase.starterId).name,
                 style = MaterialTheme.typography.displaySmall,
             )
-            Spacer(Modifier.height(Arcade.GapSmall))
-            Text(
-                "One word that fits the secret, out loud. Not the word itself. " +
-                    "Pass the phone round and keep going until the time is up.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
         }
 
         ArcadeButton(

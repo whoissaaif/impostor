@@ -184,7 +184,9 @@ export function menuScreen(_s: Session): string {
     <h1>Impostor</h1>
     <div class="hand" aria-hidden="true">
       <div><span class="square"></span></div>
-      <div><span class="square"></span></div>
+      <div><svg class="tri" viewBox="0 0 100 100" fill="none">
+        <path d="M50 6 L94 92 L6 92 Z" fill="var(--ground)"
+          stroke="var(--ink)" stroke-width="7" stroke-linejoin="round" /></svg></div>
       <div><span class="dot"></span></div>
     </div>
     <button class="wide" ${act('new-game')}>New game</button>
@@ -705,8 +707,6 @@ export function clueScreen(
     <div class="card accent">
       <span class="label">Start with</span>
       <div class="card-title" style="font-size:1.6rem">${esc(player(r, phase.starterId).name)}</div>
-      <p>One word that fits the secret, out loud. Not the word itself. Pass the
-        device round and keep going until the time is up.</p>
     </div>
     <button class="wide" ${act('end-lap')}>Everyone has spoken</button>
     <p class="lede" style="font-size:.85rem">Ends the lap early. It ends on its own
