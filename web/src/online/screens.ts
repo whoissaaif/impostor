@@ -314,7 +314,7 @@ export function typedClueScreen(v: PlayerView, phase: ClueTurn): string {
     ${
       mine
         ? `<h2>Your word</h2>
-           <div class="card ${seconds <= 5 ? 'danger' : 'accent'}" style="padding:18px">
+           <div id="clock" class="card ${seconds <= 5 ? 'danger' : 'accent'}" style="padding:18px">
              <span class="label">Type it within</span>
              <div class="big">${formatClock(seconds)}</div>
            </div>
@@ -326,7 +326,7 @@ export function typedClueScreen(v: PlayerView, phase: ClueTurn): string {
            <p class="lede" style="font-size:.85rem">Say nothing and the lap moves on
              without you &mdash; which the others will notice.</p>`
         : `<h2>${esc(who?.name ?? 'Nobody')} is typing</h2>
-           <div class="card info" style="padding:18px">
+           <div id="clock" class="card info" style="padding:18px">
              <span class="label">They have</span>
              <div class="big">${formatClock(seconds)}</div>
            </div>

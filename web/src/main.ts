@@ -379,9 +379,41 @@ const seatOf = (v: PlayerView, id: number): TableEntry | null =>
 const scoresFrom = (room: RoomView): Record<string, number> =>
   Object.fromEntries(room.scores.map((e) => [e.name, e.points]));
 
+/**
+ * Carries a half-typed clue through a re-render.
+ *
+ * Every screen is a string and the whole app is `innerHTML`, so a render
+ * destroys the element somebody is typing into. Locally that was harmless:
+ * nothing re-renders while a thumb is on the keyboard. Online, anybody else's
+ * chat line arrives as a frame and redraws the room, and the clue you were
+ * halfway through typing goes with it — through no fault of yours, which is
+ * the worst kind of bug to be on the end of.
+ *
+ * Returns the function that puts it back. Keyed on the element's id, so it
+ * only finds the field again if that screen still has one.
+ */
+function keepTyping(): () => void {
+  const was = document.activeElement;
+  if (!(was instanceof HTMLInputElement) || was.id === '') return () => {};
+  const { id, value, selectionStart, selectionEnd } = was;
+  return () => {
+    const back = document.getElementById(id);
+    if (!(back instanceof HTMLInputElement)) return;
+    back.value = value;
+    // `preventScroll` because a phone keyboard is already covering half the
+    // screen; jumping the page to the field fights whatever you were reading.
+    back.focus({ preventScroll: true });
+    if (selectionStart !== null && selectionEnd !== null) {
+      back.setSelectionRange(selectionStart, selectionEnd);
+    }
+  };
+}
+
 function render(): void {
+  const typing = keepTyping();
   if (online !== null) {
     app!.innerHTML = onlineHtml(online);
+    typing();
     return;
   }
   const round = session.round;
@@ -469,6 +501,7 @@ function render(): void {
   // screen, because scroll position is not something markup can express.
   const chat = document.getElementById('chat');
   if (chat) chat.scrollTop = chat.scrollHeight;
+  typing();
 }
 
 // ------------------------------------------------------------------ edits
@@ -1326,12 +1359,47 @@ app.addEventListener('input', (event) => {
  * rather than merely show zero. The discussion timer is only ever advisory: the
  * table votes when it decides to.
  */
+/**
+ * Moves the clock on without redrawing the room.
+ *
+ * A tick used to call `render()`, which replaced the whole document twice a
+ * second. On a typed clue lap that meant the field you were typing into was
+ * destroyed and rebuilt under your thumb, so no keystroke ever landed: the
+ * clock made the screen unusable at exactly the moment it was asking you to
+ * type. `keepTyping` would paper over it, but re-focusing an input twice a
+ * second on a phone fights autocomplete and swipe-typing, and the keyboard
+ * flickers. The fix is not to redraw at all.
+ *
+ * The clock card carries `id="clock"`, so the fresh markup can be generated
+ * from the same screen functions and only that one card swapped in. Nothing
+ * else can have changed: online, the countdown is the only thing this device
+ * derives for itself, and every other difference arrives as a frame and goes
+ * through a full render.
+ *
+ * No clock on screen means nothing to update, so it does nothing. Most phases
+ * have a deadline and only two draw it: reveal, the vote and the final guess
+ * all used to be redrawn twice a second for a number none of them shows, which
+ * is how the chat box and the guess box came to be unusable too. The cost of a
+ * missing `id` is a clock that sits still, which `screens.test.ts` catches;
+ * falling back to a full render would hide it and bring the bug back.
+ */
+function tickClock(game: Play): void {
+  const live = document.getElementById('clock');
+  if (live === null) return;
+  const fresh = document.createElement('div');
+  fresh.innerHTML = onlineHtml(game);
+  const next = fresh.querySelector('#clock');
+  if (next === null) return;
+  if (live.className !== next.className) live.className = next.className;
+  if (live.innerHTML !== next.innerHTML) live.innerHTML = next.innerHTML;
+}
+
 window.setInterval(() => {
   if (online !== null) {
     // Online, running out is the room's business — the alarm there ends the
     // phase. All this has to do is keep the number on screen honest.
     const kind = online.state.room?.round?.phase.kind;
-    if (kind !== undefined && online.countdown() !== null) render();
+    if (kind !== undefined && online.countdown() !== null) tickClock(online);
     return;
   }
   const round = session.round;

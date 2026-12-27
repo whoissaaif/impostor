@@ -753,7 +753,7 @@ export function clueScreen(
         : ''
     }
     <h2>Say one word each</h2>
-    <div class="card ${seconds === 0 ? 'danger' : 'info'}" style="padding:22px">
+    <div id="clock" class="card ${seconds === 0 ? 'danger' : 'info'}" style="padding:22px">
       <span class="label">${seconds === 0 ? 'Time' : 'This lap ends in'}</span>
       <div class="big">${formatClock(seconds)}</div>
     </div>
@@ -783,7 +783,7 @@ export function discussionScreen(v: TableView, byHand: ByHand = true, act_ = 'op
     ${
       seconds === null
         ? ''
-        : `<div class="card ${seconds === 0 ? 'danger' : 'accent'}" style="padding:22px">
+        : `<div id="clock" class="card ${seconds === 0 ? 'danger' : 'accent'}" style="padding:22px">
             <span class="label">${seconds === 0 ? 'Time is up' : 'Time left'}</span>
             <div class="big">${formatClock(seconds)}</div></div>`
     }

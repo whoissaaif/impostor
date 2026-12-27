@@ -314,3 +314,30 @@ describe('the reveal card, by whose phone it is', () => {
     expect(text(revealCardScreen(looked, mine, false))).not.toContain('over your shoulder');
   });
 });
+
+/**
+ * Every screen that shows a countdown has to let the ticker find it.
+ *
+ * `main.ts` moves the clock on by swapping the one element carrying
+ * `id="clock"`, rather than redrawing the page, because redrawing destroys the
+ * field somebody is typing into. A screen that draws a clock without the id
+ * gets a clock that sits still — and nothing else goes wrong, so nobody would
+ * notice until a round was being played. Hence a test rather than a comment.
+ */
+describe('the clock the ticker patches', () => {
+  const lap = roundWith({ kind: 'clue', lap: 1, starterId: 0, tieBreak: false }, { impostorIds: [1] });
+  const talk = roundWith({ kind: 'discussion' }, { impostorIds: [1] });
+
+  it('is tagged on a spoken lap', () => {
+    const table = tableView(lap, { secondsLeft: 30 });
+    expect(clueScreen(table, publicOf(lap, 'clue'))).toContain('id="clock"');
+  });
+
+  it('is tagged on the discussion, which is where the chat box lives', () => {
+    expect(discussionScreen(tableView(talk, { secondsLeft: 120 }))).toContain('id="clock"');
+  });
+
+  it('is absent when the discussion has no timer, because there is nothing to tick', () => {
+    expect(discussionScreen(tableView(talk, { secondsLeft: null }))).not.toContain('id="clock"');
+  });
+});
