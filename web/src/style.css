@@ -358,16 +358,23 @@ input[type='text']:focus-visible {
    the outer two are turned, which is the difference between a hand and three
    rectangles in a row. Rotated with the keyline and the hard shadow, never
    with a blurred one: this look has no drop shadows. */
+/* Cards are sized from their height, with the width following the card's own
+   proportion, and they overlap. Given a third of the row each they grow into
+   three slabs on a wide window; and because a rotated card is wider than the
+   box it is laid out in, the row also keeps clear of the edges so the outer
+   corners do not run off. The Android build does the same arithmetic. */
 .hand {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  margin: 4px 0;
+  justify-content: center;
+  gap: 0;
+  height: 190px;
+  margin: 8px 0 20px;
 }
 
 .hand > div {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 0 0 auto;
+  height: 100%;
   aspect-ratio: 0.72;
   background: var(--paper);
   border: var(--keyline) solid var(--ink);
@@ -377,6 +384,14 @@ input[type='text']:focus-visible {
 
 .hand > div:nth-child(1) { transform: rotate(-11deg); }
 .hand > div:nth-child(2) { transform: translateY(-14px) rotate(-2deg); }
+
+.hand > div + div { margin-left: -34px; }
+
+/* A narrow phone cannot take three cards at that height. */
+@media (max-width: 420px) {
+  .hand { height: 160px; }
+  .hand > div + div { margin-left: -28px; }
+}
 
 .hand > div:nth-child(3) {
   background: var(--accent);

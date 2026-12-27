@@ -197,12 +197,17 @@ fun ArcadeButton(
     val fill = if (enabled) color else ArcadeSpent
     val ink = if (enabled) ArcadeInk else ArcadeSpentInk
 
+    // Shadow carries state here as it does on [ArcadeSurface]: a button that
+    // cannot be pressed does not cast one. The room for it is still reserved
+    // in the padding below, so the button does not jump when it unlocks.
+    val lift = if (enabled) Arcade.ShadowOffset else 0.dp
+
     Box(modifier = modifier.padding(end = Arcade.ShadowOffset, bottom = Arcade.ShadowOffset)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset(x = travel, y = travel)
-                .offsetShadow(shape, Arcade.ShadowOffset - travel)
+                .offsetShadow(shape, lift - travel)
                 .clip(shape)
                 .background(fill)
                 .border(Arcade.Keyline, ArcadeInk, shape)

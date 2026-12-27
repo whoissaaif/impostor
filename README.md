@@ -12,6 +12,8 @@ away. The table goes round saying one word each, argues, and votes.
   [release](https://github.com/whoissaaif/impostor/releases); the app can fetch
   later ones itself from Settings.
 
+<img src="docs/menu.png" alt="The Impostor menu: a fanned hand of three cards, two plain and one marked, above New game and Continue game." width="300">
+
 ## The rules
 
 - **Setup** — name the game and the table, and pick 1 to 3 impostors (one per

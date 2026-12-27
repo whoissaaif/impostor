@@ -216,8 +216,25 @@ Flat, bold, graphic.
   radius 8–12dp. Headings: Archivo Black, uppercase. Body: DM Sans 400/700.
 - **Shadow carries state**: shadow present = actionable, shadow removed = done/spent.
   Use one boolean on the shared surface composable rather than restyling per screen.
+  A disabled button is spent and casts none either — recolouring it is not
+  enough. Keep the room for the shadow reserved in the padding so the button
+  does not jump when it unlocks.
 - All text on coloured fills is black. Touch targets ≥ 44dp.
 - No gradients, no blurred elevation, no emoji.
+
+### Art on a screen
+
+Two rules, both learnt by putting the menu on a phone rather than by reading it.
+
+Size a piece of art from its own proportion, not from a share of the row. Three
+cards given a third of the width each grow with the device and arrive as three
+slabs; fixing the height and letting the card's proportion set the width keeps
+the drawing the same size everywhere.
+
+Hold room back for anything rotated. Layout measures a rotated element square
+and its corners then swing outside that box — at 11 degrees a card stands about
+17dp proud on each outer edge. Measure against the full width and the ends of
+the composition run off the screen while the source still looks right.
 
 ### Drawn glyphs
 

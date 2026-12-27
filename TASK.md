@@ -325,6 +325,31 @@ Two things about the build worth keeping:
 The web has no Exit, so its lower row is Settings alone. That is not an
 oversight: a tab closes itself.
 
+**What the phone said that the source did not.** The first build on a real
+device was wrong in three ways the code read correctly in:
+
+- The three cards had a third of the row each, so they grew with the phone and
+  arrived as slabs rather than a hand. Art is now sized from its own
+  proportion — fix the height, let the width follow — so it is the same size on
+  every screen.
+- A rotated card is wider and taller than the box it is laid out in, because
+  layout measures it square and the corners then swing outside. At 11 degrees
+  that is about 17dp proud on each outer edge, which ran the hand off both
+  sides of the screen. Both budgets now hold room back for it.
+- The caption sat outside the art's box, so the slack in the column pinned it
+  above the first button, where it read as a caption for New game. It lives
+  with the hand now and moves with it.
+
+None of the three is visible in the source, in a preview at one size, or in a
+test. They are the argument for looking at the thing on a device.
+
+**And one the screenshot caught elsewhere.** On the face-down card screen the
+disabled Got it button still cast its shadow, against the rule the design
+language states and the web already followed — shadow present means actionable.
+`ArcadeButton` recoloured a disabled button but kept its lift; it now drops it,
+while the padding still reserves the room so the button does not jump when it
+unlocks.
+
 ## 13. The home glyph is not good enough — `done`
 
 **The cross.** Drawn, as a vector drawable on Android and the identical path
@@ -376,7 +401,7 @@ It is used unmodified and square, which is the only way GitHub's logo guidelines
 permit. The Arcade language is carried by the card it sits on, not by meddling
 with the mark.
 
-## 16. A README and a repo About that people can find — `todo`
+## 16. A README and a repo About that people can find — `done`, bar the spelling
 
 Somebody searching for an impostor party game should reach this repository. That
 is two separate pieces of work:
@@ -386,9 +411,13 @@ is two separate pieces of work:
   topics are now on — `party-game`, `social-deduction`, `android`,
   `jetpack-compose`, `kotlin`, `impostor`, `spyfall`.
 - **The README**, which is what decides whether somebody who arrives stays.
-  It currently opens with how the project is built. It should open with what the
-  game is, a screenshot, and the two ways to play — the Pages link needs no
-  install and is the lowest-friction thing on the page.
+  **Done.** It already opened with what the game is and both ways to play; the
+  screenshot it was missing is now under them — `docs/menu.png`, the menu taken
+  off a real phone with the status and gesture bars cropped away, since those
+  belong to the device and not to the app.
+
+The remaining piece is the spelling, below, which is a decision rather than
+work.
 
 Note for whoever does it: the word is spelled both ways in the wild. "Impostor"
 is the project's name and the correct spelling; "imposter" is what a good number

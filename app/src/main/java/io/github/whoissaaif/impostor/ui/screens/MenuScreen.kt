@@ -6,10 +6,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +80,6 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
         )
 
         DealtHand(modifier = Modifier.weight(1f))
-        ArcadeSectionLabel("One of these is not like the others")
 
         ArcadeButton(
             text = "New game",
@@ -133,18 +137,64 @@ fun MenuScreen(vm: GameViewModel, onExit: () -> Unit) {
  */
 @Composable
 private fun DealtHand(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
-            horizontalArrangement = Arrangement.spacedBy(Arcade.GapSmall),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            HandCard(turn = -11f, lift = 0.dp, fill = ArcadePaper)
-            HandCard(turn = -2f, lift = 14.dp, fill = ArcadePaper)
-            HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The hand is limited by the width of the phone, not by the height it
+        // is given: three cards side by side at this proportion run out of room
+        // across long before they run out of room down. Overlapping them is
+        // what buys the height back, and it is also what makes three cards read
+        // as a hand rather than as a row.
+        //
+        // So the card is measured from whichever runs out first, and capped so
+        // a tablet does not get one the size of a door.
+        //
+        // Both budgets hold room back for the turn, and that is the part worth
+        // writing down: a rotated card is wider and taller than the box it is
+        // laid out in, because layout measures it square and the corners then
+        // swing outside. At 11 degrees a card this size stands about 17dp proud
+        // on each outer edge. Measuring against the full width looks right in
+        // the source and clips both ends of the hand on a real phone.
+        val widest = (maxWidth - TURN_ROOM + OVERLAP * 2) / 3 / CARD_RATIO
+        val tallest = maxHeight - TURN_ROOM - CAPTION_ROOM
+        val cardHeight = minOf(widest, tallest).coerceIn(110.dp, 240.dp)
+
+        // The caption belongs to the hand, so it travels with it. Left outside
+        // this box it ends up pinned above the first button, where it reads as
+        // a caption for New game.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .height(cardHeight)
+                    .align(Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(-OVERLAP),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                HandCard(turn = -11f, lift = 0.dp, fill = ArcadePaper)
+                HandCard(turn = -2f, lift = cardHeight * 0.08f, fill = ArcadePaper)
+                HandCard(turn = 9f, lift = 0.dp, fill = ArcadeAccent, marked = true)
+            }
+            // Wider than the usual gap, because the bottom corner of a turned
+            // card hangs below the row's own box and would otherwise sit on
+            // the caption.
+            Spacer(Modifier.height(Arcade.Gap + TURN_ROOM / 3))
+            ArcadeSectionLabel("One of these is not like the others")
         }
     }
 }
+
+/** How far each card hides behind the one before it. */
+private val OVERLAP = 34.dp
+
+/** What the turned corners need, beyond the box the cards are laid out in. */
+private val TURN_ROOM = 48.dp
+
+/** The caption under the hand, and the gap above it. */
+private val CAPTION_ROOM = 44.dp
+
+/** Width over height. A playing card, near enough. */
+private const val CARD_RATIO = 0.72f
 
 /**
  * One card of the hand.
@@ -158,8 +208,8 @@ private fun RowScope.HandCard(turn: Float, lift: Dp, fill: Color, marked: Boolea
     val shape = MaterialTheme.shapes.medium
     Box(
         modifier = Modifier
-            .weight(1f)
-            .aspectRatio(0.72f)
+            .fillMaxHeight()
+            .aspectRatio(CARD_RATIO)
             .offset(y = -lift)
             .graphicsLayer { rotationZ = turn }
             .offsetShadow(shape)
