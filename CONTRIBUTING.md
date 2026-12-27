@@ -64,11 +64,25 @@ local room, so nothing has to be set in the shell — which also keeps the
 instructions the same on bash and PowerShell. A production build never reads
 that file.
 
-**Do not kill `workerd` with `taskkill /F`.** Stop `wrangler dev` with Ctrl+C.
-A hard kill leaves the local SQLite mid-transaction, and the next run loops on
-`database is locked: SQLITE_BUSY (extended: SQLITE_BUSY_RECOVERY)` until
-`worker/.wrangler` is deleted. That directory holds nothing but local test
-rooms and is ignored, so deleting it is always safe.
+**Stop `wrangler dev` with Ctrl+C, and check it actually stopped.** On Windows
+it is three processes — an npx shim, `wrangler.js`, and the `workerd` it
+supervises — and killing only the last one achieves nothing, because the
+supervisor starts another. `pkill -f "wrangler dev"` from Git Bash does not
+reach any of them.
+
+Every instance opens the same SQLite files under `worker/.wrangler`, so a
+second one that is still alive leaves the next run looping on `database is
+locked: SQLITE_BUSY`. The error names a database and the cause is a process.
+To see what is really running:
+
+```
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -like '*wrangler*' }
+```
+
+Kill those by id with `taskkill /PID <id> /T /F` — the tree, parent first.
+Then `rm -rf worker/.wrangler` if it still complains: that directory holds
+nothing but local test rooms and is ignored, so deleting it is always safe.
 
 `SLOW=1 npm run verify --workspace worker` adds the two checks that need real
 time to pass: a Durable Object alarm firing by itself, and a member surviving a
