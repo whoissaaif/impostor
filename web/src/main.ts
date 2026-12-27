@@ -79,6 +79,7 @@ import {
   joinScreen,
   leaveRoomScreen,
   lobbyScreen,
+  rulesScreen,
 } from './online/screens';
 
 const app = document.getElementById('app');
@@ -107,8 +108,8 @@ const ROOM_URL: string =
  */
 let online: Play | null = null;
 
-function startOnline(): void {
-  online = new Play({
+function onlinePort(): ConstructorParameters<typeof Play>[0] {
+  return {
     baseUrl: ROOM_URL,
     connect,
     createRoom: async () => {
@@ -121,8 +122,36 @@ function startOnline(): void {
     remember: {
       get: () => localStorage.getItem('impostor.name') ?? '',
       set: (name) => localStorage.setItem('impostor.name', name),
+      lastRoom: () => localStorage.getItem('impostor.room.last'),
+      setLastRoom: (code) => {
+        if (code === null) localStorage.removeItem('impostor.room.last');
+        else localStorage.setItem('impostor.room.last', code);
+      },
     },
-  });
+  };
+}
+
+function startOnline(): void {
+  online = new Play(onlinePort());
+  render();
+}
+
+/**
+ * Walks back into the room this device was in, after a reload.
+ *
+ * A reload is not leaving: the socket drops, the seat is held, and the member
+ * token is still in storage — but a fresh page starts at the menu and never
+ * asks. Reloading mid-round therefore looked exactly like being thrown out.
+ *
+ * Only ever resumes a room, never a local game: the passed device already
+ * restores itself from the session, and a tab reopened days later should get
+ * the menu rather than somebody else's lobby.
+ */
+function resumeRoom(): void {
+  if (localStorage.getItem('impostor.room.last') === null) return;
+  const game = new Play(onlinePort());
+  if (!game.resume()) return;
+  online = game;
   render();
 }
 
@@ -201,9 +230,13 @@ function onlineHtml(game: Play): string {
   if (stage.kind === 'gone') return goneScreen(stage.why);
   if (stage.kind === 'leaving') return leaveRoomScreen(room?.round != null);
   if (room === null) return connectingScreen(status, draft.code);
+  if (stage.kind === 'rules') return rulesScreen(room, categories);
 
-  const v = room.round;
-  if (v === null) return lobbyScreen(room);
+  const whole = room.round;
+  if (whole === null) return lobbyScreen(room);
+  // The clock runs here, not in the room: what arrived was how long was left
+  // when the room last spoke, and the screens want how long is left now.
+  const v = { ...whole, secondsLeft: game.countdown() };
 
   // A reconnect arrives mid-phase, so there is no "waiting" screen between the
   // socket coming back and the round reappearing: the view is simply current.
@@ -558,6 +591,37 @@ function handleOnline(game: Play, action: string, arg: string | undefined): bool
     case 'deal':
       game.send({ t: 'deal' });
       return true;
+    case 'rules':
+      game.openRules();
+      return true;
+    case 'lobby':
+      game.toLobby();
+      return true;
+    case 'impostors':
+      game.send({ t: 'rules', patch: { impostorCount: Number(arg) } });
+      return true;
+    case 'laps':
+      game.send({ t: 'rules', patch: { clueLaps: Number(arg) } });
+      return true;
+    case 'lap-timer':
+      game.send({ t: 'rules', patch: { lapTimerSeconds: Number(arg) } });
+      return true;
+    case 'hints':
+      game.send({ t: 'rules', patch: { hintsForImpostors: arg === 'on' } });
+      return true;
+    case 'partners':
+      game.send({ t: 'rules', patch: { impostorsKnowEachOther: arg === 'on' } });
+      return true;
+    case 'pack': {
+      const now = game.state.room?.rules.categories ?? [];
+      const next = now.includes(arg ?? '')
+        ? now.filter((c) => c !== arg)
+        : [...now, arg ?? ''];
+      // The room refuses an empty set with the engine's own words, so there is
+      // nothing to check here: the last one off comes back as a problem.
+      game.send({ t: 'rules', patch: { categories: next } });
+      return true;
+    }
     case 'copy-code':
       void navigator.clipboard?.writeText(game.state.room?.code ?? '');
       return true;
@@ -1106,6 +1170,13 @@ app.addEventListener('input', (event) => {
  * table votes when it decides to.
  */
 window.setInterval(() => {
+  if (online !== null) {
+    // Online, running out is the room's business — the alarm there ends the
+    // phase. All this has to do is keep the number on screen honest.
+    const kind = online.state.room?.round?.phase.kind;
+    if (kind !== undefined && online.countdown() !== null) render();
+    return;
+  }
   const round = session.round;
   const phase = round?.phase.kind;
   if (!round || session.leaving || (phase !== 'clue' && phase !== 'discussion')) return;
@@ -1116,3 +1187,6 @@ window.setInterval(() => {
 }, 500);
 
 render();
+// After the first paint, so a room that cannot be rejoined still leaves a page
+// behind it rather than a blank one.
+resumeRoom();

@@ -10,6 +10,12 @@
  */
 import type { MemberEntry, RoomView } from '@impostor/shared/protocol';
 import { CODE_LENGTH } from '@impostor/shared/codes';
+import {
+  LAP_TIMER_CHOICES,
+  MAX_LAPS,
+  MIN_LAPS,
+  PLAYERS_PER_IMPOSTOR,
+} from '@impostor/shared/game/model';
 import type { Status } from './connection';
 
 /** Escapes text for HTML. A room is full of names people typed. */
@@ -164,6 +170,79 @@ export function goneScreen(why: string): string {
     <p class="lede">${esc(why)}</p>
     <button class="wide" ${act('online')}>Back to the rooms</button>
     <button class="ghost wide" ${act('offline')}>Play on one phone instead</button>`;
+}
+
+/**
+ * The host's rules, for the room rather than for a device.
+ *
+ * A room is a single board, so the impostor count lives here with the rest —
+ * unlike the passed device, where the rules are shared by every saved game and
+ * a count that depends on the roster has to sit on the board.
+ *
+ * Everything is sent as it is tapped and comes back in the next view, so every
+ * player watches the rules change rather than being surprised at the deal.
+ * Nothing is clamped here: the room does that, against the roster it has.
+ */
+export function rulesScreen(v: RoomView, packs: readonly string[]): string {
+  const r = v.rules;
+  const cap = Math.max(1, Math.floor(v.members.length / PLAYERS_PER_IMPOSTOR));
+  const stepper = (
+    label: string,
+    field: string,
+    value: number,
+    low: number,
+    high: number,
+    note = '',
+  ): string => `
+    <div class="card">
+      <div class="row between">
+        <div><div class="card-title">${esc(label)}</div>
+          ${note === '' ? '' : `<span class="label">${esc(note)}</span>`}</div>
+        <div class="row">
+          <button class="chip" ${act(field, String(value - 1))}
+            aria-label="Fewer ${esc(label)}" ${value <= low ? 'disabled' : ''}>&minus;</button>
+          <span class="big" style="min-width:2ch;text-align:center">${value}</span>
+          <button class="chip" ${act(field, String(value + 1))}
+            aria-label="More ${esc(label)}" ${value >= high ? 'disabled' : ''}>+</button>
+        </div>
+      </div>
+    </div>`;
+
+  const toggle = (label: string, field: string, on: boolean, note: string): string => `
+    <button class="card wide ${on ? 'accent' : ''}" role="switch" aria-checked="${on}"
+      ${act(field, on ? 'off' : 'on')}>
+      <div class="row between"><span class="card-title">${esc(label)}</span>
+        <span class="chip">${on ? 'On' : 'Off'}</span></div>
+      <span class="label">${esc(note)}</span>
+    </button>`;
+
+  const laps = LAP_TIMER_CHOICES.map(
+    (n) => `<button class="chip ${r.lapTimerSeconds === n ? 'accent' : ''}"
+      ${act('lap-timer', String(n))}>${n / 60} min</button>`,
+  ).join('');
+
+  const chosen = new Set(r.categories);
+  const cats = packs
+    .map(
+      (c) => `<button class="chip ${chosen.has(c) ? 'accent' : ''}"
+        aria-pressed="${chosen.has(c)}" ${act('pack', c)}>${esc(c)}</button>`,
+    )
+    .join('');
+
+  return `
+    <button class="ghost back" ${act('lobby')} aria-label="Back">&larr; Back</button>
+    <h2>Rules</h2>
+    <p class="lede">Everybody sees these change as you set them.</p>
+    ${stepper('Impostors', 'impostors', r.impostorCount, 1, cap, `At most ${cap} with ${v.members.length} in the room`)}
+    ${stepper('Clue laps', 'laps', r.clueLaps, MIN_LAPS, MAX_LAPS, 'How many times round before the vote')}
+    <p class="label">Lap timer</p>
+    <div class="row wrap">${laps}</div>
+    ${toggle('Hints for impostors', 'hints', r.hintsForImpostors, 'A related word, so they have something to say')}
+    ${toggle('Impostors know each other', 'partners', r.impostorsKnowEachOther, 'Only matters with more than one')}
+    <p class="label">Word packs &middot; ${r.categories.length}</p>
+    <div class="row wrap">${cats}</div>
+    ${v.problems.length === 0 ? '' : `<p class="hint">${esc(v.problems[0]!)}</p>`}
+    <button class="wide" ${act('lobby')}>Done</button>`;
 }
 
 /** Asking before leaving, because a round cannot be rejoined from the menu. */

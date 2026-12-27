@@ -88,6 +88,10 @@ const aRoom = (over: Partial<RoomView> = {}): RoomView => ({
 class Harness {
   readonly rooms: FakeRoom[] = [];
   readonly names: string[] = [];
+  /** What a reload would find: the room this device was last in. */
+  lastRoom: string | null = null;
+  /** A clock a test can wind on, so a countdown needs no waiting. */
+  clock = 1_000_000;
   draws = 0;
   codes = ['WXYZ'];
   failCreate = false;
@@ -106,9 +110,12 @@ class Harness {
         return this.codes.shift() ?? 'ZZZZ';
       },
       redraw: () => void (this.draws += 1),
+      now: () => this.clock,
       remember: {
         get: () => this.names.at(-1) ?? '',
         set: (n) => void this.names.push(n),
+        lastRoom: () => this.lastRoom,
+        setLastRoom: (code) => void (this.lastRoom = code),
       },
     };
     this.play = new Play(port);
@@ -171,26 +178,22 @@ describe('getting in', () => {
     expect(h.rooms).toHaveLength(0);
   });
 
-  it('remembers the name but never the code', async () => {
+  it('remembers the name and the room, so a reload can walk back in', () => {
     h.fillIn('Aisha', 'ABCD');
     h.play.join();
     expect(h.names).toEqual(['Aisha']);
-    const next = new Harness();
-    expect(next.play.state.draft.name).toBe('');
-    // A fresh Harness has its own memory; what matters is that `remember` is
-    // asked for a name and never for a room.
-    expect(next.play.state.draft.code).toBe('');
+    expect(h.lastRoom).toBe('ABCD');
   });
 
   it('comes back to the door when the room has no such code', () => {
     h.fillIn('Ben', 'ZZZZ');
     h.play.join();
-    h.room.refuse('NO_ROOM');
+    h.room.refuse('NO_SUCH_ROOM');
     const { stage, draft } = h.play.state;
     expect(stage.kind).toBe('join');
     // Said in words a player can act on, not in the room's own vocabulary.
     expect(draft.error).toContain('Check it');
-    expect(draft.error).not.toContain('NO_ROOM');
+    expect(draft.error).not.toContain('NO_SUCH_ROOM');
     expect(draft.code).toBe('ZZZZ');
   });
 
@@ -398,5 +401,142 @@ describe('playing a round', () => {
     expect(round.you.word).toBe('Elephant');
     // The table is in the view; who is what is not, until somebody is out.
     expect(round.table.every((p) => p.role === null)).toBe(true);
+  });
+});
+
+describe('a refusal that also shuts the socket', () => {
+  it('keeps the reason, rather than the close overwriting it', () => {
+    h.fillIn('Ben', 'ZZZZ');
+    h.play.join();
+    // This is the real order from the room: a fatal refusal is an error frame
+    // and then a close. The close used to replace "check the code" with "the
+    // connection ended", which tells the player nothing they can act on.
+    h.room.refuse('NO_SUCH_ROOM');
+    h.room.moveTo('closed');
+    const { stage, draft } = h.play.state;
+    expect(stage.kind).toBe('join');
+    expect(draft.error).toContain('Check it');
+  });
+
+  it('still ends properly when the close is the whole story', () => {
+    h.fillIn('Aisha', 'ABCD');
+    h.play.join();
+    h.room.seat();
+    h.room.moveTo('closed', 'The host removed you.');
+    expect(h.play.state.stage.kind).toBe('gone');
+  });
+});
+
+describe('coming back after a reload', () => {
+  it('walks straight back into the room it was in', () => {
+    h.lastRoom = 'ABCD';
+    h.names.push('Aisha');
+    const back = new Play({
+      baseUrl: 'https://room.test',
+      connect: (options) => {
+        const room = new FakeRoom(options);
+        h.rooms.push(room);
+        return room;
+      },
+      createRoom: async () => 'ZZZZ',
+      redraw: () => void (h.draws += 1),
+      remember: {
+        get: () => 'Aisha',
+        set: () => {},
+        lastRoom: () => h.lastRoom,
+        setLastRoom: (code) => void (h.lastRoom = code),
+      },
+    });
+    expect(back.resume()).toBe(true);
+    expect(h.room.code).toBe('ABCD');
+    expect(h.room.name).toBe('Aisha');
+    // The connection sends the stored token, so the room gives the seat back.
+    expect(back.state.stage.kind).toBe('connecting');
+  });
+
+  it('does nothing when this device was never in a room', () => {
+    expect(h.play.resume()).toBe(false);
+    expect(h.rooms).toHaveLength(0);
+  });
+
+  it('forgets the room when the player leaves for good', () => {
+    h.fillIn('Aisha', 'ABCD');
+    h.play.join();
+    h.room.seat();
+    expect(h.lastRoom).toBe('ABCD');
+    h.play.leave();
+    // Leaving is not a reload. A later visit should get the menu.
+    expect(h.lastRoom).toBeNull();
+  });
+
+  it('forgets a room it has just been refused from', () => {
+    h.fillIn('Ben', 'ZZZZ');
+    h.play.join();
+    h.room.refuse('NO_SUCH_ROOM');
+    // Otherwise every reload retries a room that is not there.
+    expect(h.lastRoom).toBeNull();
+  });
+});
+
+describe('the clock on screen', () => {
+  const dealtWith = (secondsLeft: number | null): void => {
+    h.fillIn('Aisha', 'ABCD');
+    h.play.join();
+    h.room.seat();
+    h.room.say({
+      roundNumber: 1,
+      round: {
+        table: [{ id: 0, name: 'Aisha', alive: true, connected: true, role: null }],
+        phase: { kind: 'clue', lap: 1, starterId: 0, tieBreak: false },
+        secondsLeft,
+        roundNumber: 1,
+        clueLaps: 2,
+        impostorCount: 1,
+        votesHeld: 0,
+        aliveInnocents: 1,
+        aliveImpostors: 0,
+        wrongVotesRemaining: 1,
+        you: {
+          id: 0,
+          name: 'Aisha',
+          role: 'INNOCENT',
+          alive: true,
+          word: 'Elephant',
+          hint: null,
+          partners: [],
+        },
+        youHaveVoted: false,
+      } as never,
+    });
+  };
+
+  it('counts down between one word from the room and the next', () => {
+    dealtWith(300);
+    expect(h.play.countdown()).toBe(300);
+    h.clock += 7_000;
+    // The room has said nothing in those seven seconds. The number still has
+    // to move, or the page reads as frozen rather than slow.
+    expect(h.play.countdown()).toBe(293);
+  });
+
+  it('re-syncs to whatever the room says next', () => {
+    dealtWith(300);
+    h.clock += 30_000;
+    expect(h.play.countdown()).toBe(270);
+    h.room.say({ roundNumber: 1, round: { ...h.play.state.room!.round!, secondsLeft: 120 } });
+    // The room is the authority; the local count is only what fills the gaps.
+    expect(h.play.countdown()).toBe(120);
+  });
+
+  it('never counts past zero', () => {
+    dealtWith(5);
+    h.clock += 60_000;
+    expect(h.play.countdown()).toBe(0);
+  });
+
+  it('stays silent on a phase with no clock', () => {
+    dealtWith(null);
+    h.clock += 10_000;
+    expect(h.play.countdown()).toBeNull();
   });
 });

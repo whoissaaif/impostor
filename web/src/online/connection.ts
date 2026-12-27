@@ -106,6 +106,12 @@ export const backoffMs = (attempt: number, random: () => number = Math.random): 
 /** Codes the room refuses permanently: retrying cannot help. */
 const FATAL = new Set(['NO_SUCH_ROOM', 'ROOM_FULL', 'NAME_TAKEN', 'BAD_NAME', 'VERSION']);
 
+/**
+ * How many times a *first* connection may fail before the room is called
+ * missing. Small, because the only thing being waited on is a socket opening.
+ */
+const FIRST_TRIES = 3;
+
 export interface Connection {
   send(intent: Intent): void;
   /** Leaves for good: the seat closes up and the token is forgotten. */
@@ -123,6 +129,8 @@ export function connect(options: ConnectionOptions): Connection {
   const delay = options.delay ?? ((ms, run) => void setTimeout(run, ms));
 
   let sock: WebSocketLike | null = null;
+  /** Whether the room has ever seated us, which decides what a drop means. */
+  let seated = false;
   let status: Status = 'connecting';
   let view: RoomView | null = null;
   let rev = -1;
@@ -170,8 +178,10 @@ export function connect(options: ConnectionOptions): Connection {
     if (done) return;
     const ws = open(url());
     sock = ws;
+    let everOpened = false;
 
     ws.onopen = () => {
+      everOpened = true;
       attempt = 0;
       setStatus('joining');
       const token = store.get(tokenKey(code));
@@ -201,10 +211,23 @@ export function connect(options: ConnectionOptions): Connection {
       sock = null;
       if (done) return;
       attempt += 1;
+
+      // A socket that never opened, for a room we were never seated in, is a
+      // room that is not there — the object refuses the upgrade for a code it
+      // has not claimed. Retrying that forever leaves somebody who mistyped a
+      // code watching "Connecting" with nothing to act on, which is how this
+      // came to be written. A few goes first, because a first connection can
+      // also lose a race with a flaky network.
+      if (!seated && !everOpened && attempt >= FIRST_TRIES) {
+        options.onError('NO_SUCH_ROOM');
+        shut('closed');
+        return;
+      }
+
       setStatus('reconnecting');
-      // The seat is held for a grace window, so coming back is the normal case
-      // rather than an error. There is no attempt limit: a phone in a tunnel
-      // comes out of the tunnel.
+      // Once seated the seat is held, so coming back is the normal case rather
+      // than an error, and there is no attempt limit: a phone in a tunnel does
+      // come out of the tunnel.
       delay(backoffMs(attempt), start);
     };
     ws.onclose = dropped;
@@ -215,6 +238,7 @@ export function connect(options: ConnectionOptions): Connection {
     switch (msg.t) {
       case 'joined':
         name = name.trim();
+        seated = true;
         store.set(tokenKey(code), msg.token);
         setStatus('joined');
         return;

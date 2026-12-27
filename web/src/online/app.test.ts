@@ -37,7 +37,17 @@ function type(act: string, value: string): void {
 
 /** The one socket the page opened, standing in for a room. */
 class FakeSocket {
-  static last: FakeSocket | null = null;
+  /**
+   * Every socket opened during the current test, oldest first.
+   *
+   * Per test, not per file, and the reason is worth knowing: each case boots a
+   * fresh `main.ts` but nothing closes the connection the last one opened, so
+   * its backoff timer keeps firing and opening sockets long into later tests.
+   * A single `last` field was being clobbered by a reconnect belonging to a
+   * test that had finished minutes earlier. The page cannot do this — one tab,
+   * one connection — but a file of twenty of them can.
+   */
+  static opened: FakeSocket[] = [];
   readonly sent: string[] = [];
   closed = false;
   /**
@@ -54,7 +64,7 @@ class FakeSocket {
   onmessage: ((event: { data: unknown }) => void) | null = null;
 
   constructor(readonly url: string) {
-    FakeSocket.last = this;
+    FakeSocket.opened.push(this);
   }
 
   send(data: string): void {
@@ -144,15 +154,17 @@ const aRound = (over: Partial<NonNullable<RoomView['round']>> = {}) =>
     ...over,
   }) as NonNullable<RoomView['round']>;
 
+/** The socket this test opened, which is the first one it asked for. */
 const sock = (): FakeSocket => {
-  if (FakeSocket.last === null) throw new Error('The page opened no socket');
-  return FakeSocket.last;
+  const first = FakeSocket.opened[0];
+  if (first === undefined) throw new Error('The page opened no socket');
+  return first;
 };
 
 beforeEach(async () => {
   document.body.innerHTML = '<main id="app"></main>';
   localStorage.clear();
-  FakeSocket.last = null;
+  FakeSocket.opened = [];
   vi.resetModules();
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal(
@@ -167,10 +179,14 @@ async function intoLobby(over: Partial<RoomView> = {}): Promise<void> {
   click('online');
   type('who', 'Aisha');
   click('host');
-  // `host` awaits the room service before it opens a socket.
+  // `host` awaits the room service before it opens a socket, so there is a
+  // microtask between the tap and anything to drive.
   await vi.waitFor(() => sock());
   sock().open();
   sock().seat(over);
+  await vi.waitFor(() => {
+    if (!page().includes('In the room')) throw new Error(`still: ${page().slice(0, 80)}`);
+  });
 }
 
 describe('getting into a room', () => {
@@ -179,7 +195,7 @@ describe('getting into a room', () => {
     click('online');
     expect(page()).toContain('Play together');
     // Nothing is sent until a name exists, so there is no socket yet.
-    expect(FakeSocket.last).toBeNull();
+    expect(FakeSocket.opened).toHaveLength(0);
   });
 
   it('keeps both ways in shut until there is a name', () => {
@@ -218,9 +234,9 @@ describe('getting into a room', () => {
     type('room-code', 'ZZZZ');
     click('guest');
     sock().open();
-    sock().say({ t: 'error', code: 'NO_ROOM' });
+    sock().say({ t: 'error', code: 'NO_SUCH_ROOM' });
     expect(page()).toContain('Check it');
-    expect(page()).not.toContain('NO_ROOM');
+    expect(page()).not.toContain('NO_SUCH_ROOM');
     expect(has('guest')).toBe(true);
   });
 });
@@ -362,5 +378,47 @@ describe('playing a round online', () => {
     // lost the game.
     expect(page()).not.toContain('Play together');
     expect(page()).toContain('Aisha');
+  });
+});
+
+describe('the host’s rules', () => {
+  it('opens from the lobby and sends each change as it is made', async () => {
+    await intoLobby();
+    click('rules');
+    expect(page()).toContain('Rules');
+    expect(page()).toContain('Clue laps');
+
+    click('laps');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'rules', patch: { clueLaps: 1 } });
+    click('hints');
+    expect(sock().intents.at(-1)).toMatchObject({
+      t: 'rules',
+      patch: { hintsForImpostors: false },
+    });
+    click('lobby');
+    expect(page()).toContain('In the room');
+  });
+
+  it('turns a word pack off and on again', async () => {
+    await intoLobby();
+    click('rules');
+    // The room starts with 'animals' chosen, so the first tap removes it.
+    click('pack');
+    expect(sock().intents.at(-1)).toMatchObject({ t: 'rules', patch: { categories: [] } });
+  });
+
+  it('shows nobody but the host the way in', async () => {
+    await intoLobby();
+    sock().room({ you: { id: 1, name: 'Ben', isHost: false, ready: false } });
+    expect(has('rules')).toBe(false);
+  });
+
+  it('closes itself when the round is dealt under it', async () => {
+      await intoLobby({ problems: [] });
+    click('rules');
+    expect(page()).toContain('Rules');
+    sock().room({ problems: [], roundNumber: 1, round: aRound() });
+    // The rules no longer apply to anything that can be changed.
+    expect(page()).not.toContain('Clue laps');
   });
 });

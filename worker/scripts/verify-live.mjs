@@ -204,6 +204,44 @@ woken.close();
 other.close();
 await settle(200);
 
+// ------------------------------------------------------------- the rules
+
+const housed = await makeRoom();
+const host = await join(housed, 'Host');
+const guest = await join(housed, 'Guest');
+await settle(300);
+
+host.intend({ t: 'rules', patch: { clueLaps: 3 } });
+await settle();
+check('a rule change reaches everybody, not only the host',
+  host.view()?.rules?.clueLaps === 3 && guest.view()?.rules?.clueLaps === 3,
+  `${host.view()?.rules?.clueLaps}/${guest.view()?.rules?.clueLaps}`);
+
+host.intend({ t: 'rules', patch: { impostorCount: 9 } });
+await settle();
+// Clamped rather than refused: the count has to stay legal as people arrive
+// and leave, so a number the roster cannot support is corrected, not rejected.
+check('an impossible impostor count is clamped, not refused',
+  guest.view()?.rules?.impostorCount === 1 && !host.errors().includes('RULE'),
+  String(guest.view()?.rules?.impostorCount));
+
+host.intend({ t: 'rules', patch: { categories: [] } });
+await settle();
+check('an empty pack list is answered in the engine’s own words',
+  (guest.view()?.problems ?? []).some((p) => p.includes('category')),
+  JSON.stringify(guest.view()?.problems));
+
+guest.intend({ t: 'rules', patch: { clueLaps: 1 } });
+await settle();
+check('a guest may not set the rules', guest.errors().includes('NOT_HOST'),
+  guest.errors().join(','));
+
+host.intend({ t: 'leave' });
+guest.intend({ t: 'leave' });
+await settle(300);
+host.close();
+guest.close();
+
 // ------------------------------------------------------------- the round
 
 const game = await makeRoom();

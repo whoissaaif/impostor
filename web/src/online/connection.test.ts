@@ -358,3 +358,43 @@ describe('the backoff', () => {
     expect(Math.min(...spread)).toBeGreaterThanOrEqual(5600);
   });
 });
+
+describe('a room that is not there', () => {
+  it('gives up and says so, rather than reconnecting for ever', () => {
+    const h = new Harness();
+    const conn = h.start({ code: 'ZZZZ' });
+    // The object refuses the upgrade for a code it has not claimed, so the
+    // socket errors without ever opening.
+    for (let i = 0; i < 3; i += 1) {
+      h.sock.onerror?.();
+      h.tick();
+    }
+    expect(h.errors.at(-1)).toMatchObject({ code: 'NO_SUCH_ROOM' });
+    expect(conn.status).toBe('closed');
+  });
+
+  it('keeps trying for ever once it has seated us', () => {
+    const h = new Harness();
+    const conn = h.start();
+    h.settle();
+    for (let i = 0; i < 6; i += 1) {
+      h.sock.onclose?.();
+      h.tick();
+    }
+    // A phone in a tunnel comes out of the tunnel, and the seat is being held.
+    expect(conn.status).not.toBe('closed');
+    expect(h.errors).toEqual([]);
+  });
+
+  it('does not give up on a first connection that is merely slow', () => {
+    const h = new Harness();
+    const conn = h.start();
+    h.sock.onerror?.();
+    h.tick();
+    h.sock.onerror?.();
+    h.tick();
+    // Two misses is a flaky network, not a missing room.
+    expect(conn.status).toBe('reconnecting');
+    expect(h.errors).toEqual([]);
+  });
+});
